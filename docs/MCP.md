@@ -206,6 +206,10 @@ none of these tools.
 | `admin_query_audit` | admin | Query the audit log (filters: `from`, `to`, `user`, `group`, `resource_type`, `session`, `limit`, `offset`) |
 | `admin_metrics` | admin | Query observability metrics (`scope`: `global`/`user`/`agent`/`mcp`, `view`: `stats`/`timeline`/`top`/`users`/`errors`/`error_events`) |
 | `admin_get_settings` / `admin_update_settings` | admin | Read and change the instance-wide runtime settings |
+| `admin_evaluate_tool_policy` | editor | Test whether a caller may call a tool with given arguments (stored or unsaved policy; nothing is called upstream) |
+| `admin_list_toolsets` / `admin_get_toolset` | editor | Read toolsets |
+| `admin_create_toolset` / `admin_update_toolset` | editor | Create or change a toolset |
+| `admin_delete_toolset` | admin | Delete a toolset |
 
 Notes:
 
@@ -271,6 +275,69 @@ form → *Tool policy*) or sent as `tool_policy` to
   `error_type=tool_policy`, `source=mcp|web`).
 - On update, omitting `tool_policy` keeps the stored policy; `{}` clears it.
 
+### Argument conditions and CEL
+
+A rule can also look at the **arguments** of a call. Example: the `logs-mcp`
+server has a `search_logs(index, query)` tool, and members of `team-x` may only
+search their own indices:
+
+```json
+{
+  "pattern": "search_logs",
+  "effect": "allow",
+  "groups": ["team-x"],
+  "conditions": [
+    { "param": "index", "op": "regex", "value": "^logs-team-x(-.*)?$" }
+  ],
+  "message": "team-x may only search logs-team-x-* indices"
+}
+```
+
+- **`conditions`** — all must hold. `param` is a dot path into the call's
+  `arguments` (`index`, `filters.env`). Operators: `equals`, `not_equals`,
+  `prefix`, `regex`, `not_regex` (with `value`), `in`, `not_in` (with `values`),
+  `exists`, `not_exists`. Non-string arguments compare as their JSON text (`42`,
+  `true`). Regexes are RE2 and are **not** anchored for you: write `^…$`. A missing
+  argument makes the positive operators false and the negative ones
+  (`not_equals`, `not_in`, `not_regex`, `not_exists`) true.
+- **`cel`** — a [CEL](https://cel.dev) boolean expression for anything the
+  operators can't say. Variables: `args` (the arguments), `tool`, `server` and
+  `user` (`user.email`, `user.groups`). E.g.
+  `args.index.startsWith('logs-' + user.email.split('@')[0])` or
+  `'sre' in user.groups || !args.namespace.startsWith('prod')`. Expressions are
+  type-checked when the policy is saved (a syntax error is a `400`), run with a
+  cost limit and a 50 ms timeout, and **an evaluation error counts as false**
+  (e.g. `args.region == 'eu'` when the call has no `region`; use `has(args.region)`).
+- **`message`** — what the caller is told when the rule denies a call (the model
+  in the web chat, or the MCP client as an `isError` result).
+
+How a rule with conditions/CEL ("constraints") decides, for a caller and tool it
+matches:
+
+| Rule | Constraints hold | Constraints fail |
+|---|---|---|
+| `allow` + constraints | allowed (stop) | **denied** (stop) — "allow only if" |
+| `deny` + constraints | **denied** (stop) | rule skipped, evaluation continues |
+
+Constraints are checked **at call time** on every path (direct `tools/call`,
+`call_tool` in search mode, toolsets, web chat). `tools/list` has no arguments,
+so constrained rules never hide a tool there. Denials are audited with the
+refused arguments.
+
+**Testing a policy before saving it.** The admin form's *Test a call* box, the
+`admin_evaluate_tool_policy` tool and
+`POST /api/admin/mcp/{id}/tool-policy/evaluate` all take
+`{tool, arguments, email, groups, tool_policy?}` and answer
+`{allowed, reason, message, rule}` without calling the upstream:
+
+```bash
+curl -s -X POST https://agentgram.example.com/api/admin/mcp/logs-mcp/tool-policy/evaluate \
+  -H 'Content-Type: application/json' \
+  -d '{"tool":"search_logs","arguments":{"index":"logs-billing"},"email":"ana@example.com","groups":["team-x"]}'
+# {"allowed":false,"reason":"tool rule 1 (search_logs) only allows calls where index regex \"^logs-team-x(-.*)?$\"",
+#  "message":"team-x may only search logs-team-x-* indices","rule":1}
+```
+
 ## Progressive tool discovery
 
 With many upstream servers a caller can face hundreds of tools: every schema costs
@@ -310,11 +377,13 @@ It lists glob patterns over *published* tool names (e.g. `mcp_kubernetes__*`,
 `ask_logs-agent`, `skill__*`). Through that URL a client sees and can call only
 matching tools — always intersected with the caller's own permissions and tool
 policies, never widening them. Search mode works inside a toolset too
-(`/mcp/t/sre?mode=search`). An unknown toolset id answers HTTP 404 with a JSON-RPC error.
+(`/mcp/t/sre?mode=search`). An unknown toolset id answers HTTP 404 with a JSON-RPC
+error; a failed lookup answers 500. Toolsets are cached for 30 seconds per API
+replica (changes made through the same replica apply at once).
 
-Toolsets are managed in the admin panel (*Toolsets*) or via
-`GET/POST /api/admin/toolsets` and `GET/PUT/DELETE /api/admin/toolsets/{id}`
-(editors create and edit, admins delete). Toolset URLs share the host's OAuth
+Toolsets are managed in the admin panel (*Toolsets*), with the
+`admin_*_toolset(s)` MCP tools, or via `GET/POST /api/admin/toolsets` and
+`GET/PUT/DELETE /api/admin/toolsets/{id}` (editors create and edit, admins delete). Toolset URLs share the host's OAuth
 protected-resource metadata and token audience with `/mcp`, so a client that is
 already signed in to `/mcp` reuses the same login.
 
