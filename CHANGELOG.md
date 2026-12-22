@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.15.0] - 2026-12-22
+
+### Added
+
+- **Claude Enterprise-Managed Authorization (XAA).** Members of a Claude organization use the MCP connector without an interactive login: `POST /oauth/xaa/token` validates Claude's ID-JAG (Claude-issued mode) and its `private_key_jwt` client, finds the user in Keycloak by email and returns a regular Keycloak token of that user. Configured under `mcp_server.xaa`; off unless `issuer` is set. Setup in `docs/MCP.md`.
+
+### Changed
+
+- **Spec-compliant OAuth discovery (breaking).** `/.well-known/oauth-protected-resource` names the real authorization server, and Agentgram no longer serves RFC 8414 metadata for a foreign issuer (the mix-up RFC 8414 §3.3 tells clients to reject; it broke Codex CLI). The `/register` facade and `mcp_server.dcr_mode` are removed: clients register at the IdP (CIMD, DCR) or use a pre-registered `client_id`. Remove `MCP_SERVER_DCR_MODE` and any `/register` ingress rule.
+
+### Fixed
+
+- **MCP sessions survive API pod rotations.** Sessions live in Redis, owned by the caller and updated atomically; upstream tool lists are warmed up after a restart, so clients keep working across deploys.
+- **Per-server credentials in the web MCP handlers.** Multi-server chats sent the first server's headers to every server; per-user servers without a credential for the caller are now refused instead of reusing someone else's client.
+- **Tool names LLM providers accept.** Agent and MCP server IDs are validated so no listed tool name is rejected by Anthropic/OpenAI/Google.
+- **Path traversal in the web `/auth` and `/api` proxies** closed.
+- **HEIF decoding chain** patched (Next 16.3.3, sharp 0.35.4; `next/image` optimization off).
+
+---
+
 ## [0.14.1] - 2026-11-09
 
 ### Fixed
