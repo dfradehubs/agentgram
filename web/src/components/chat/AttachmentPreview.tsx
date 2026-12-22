@@ -2,6 +2,7 @@
 
 import type { Attachment } from "@/lib/types";
 import { FileText, X } from "lucide-react";
+import { useT } from "@/lib/i18n";
 
 interface AttachmentPreviewProps {
   attachments: Attachment[];
@@ -9,6 +10,7 @@ interface AttachmentPreviewProps {
 }
 
 export function AttachmentPreview({ attachments, onRemove }: AttachmentPreviewProps) {
+  const t = useT();
   if (attachments.length === 0) return null;
 
   return (
@@ -32,6 +34,7 @@ export function AttachmentPreview({ attachments, onRemove }: AttachmentPreviewPr
             <span className="max-w-[120px] truncate">{att.filename}</span>
             <button
               onClick={() => onRemove(index)}
+              aria-label={t("chat.removeAttachment", { name: att.filename })}
               className="ml-1 rounded-full p-0.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
             >
               <X className="h-3 w-3" />

@@ -447,7 +447,7 @@ export const ChatMessages = React.memo(function ChatMessages({
     }
 
     return (
-      <div key={idx} className="group/block flex justify-end">
+      <div key={idx} data-testid="user-message" className="group/block flex justify-end">
         <div className="max-w-[85%]">
           {targetBadges && <div className="mb-0.5">{targetBadges}</div>}
           <div className="rounded-xl rounded-tr-sm bg-primary px-3.5 py-2 text-primary-foreground shadow-sm [&_a]:text-primary-foreground">
