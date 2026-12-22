@@ -112,11 +112,27 @@ function ObservabilityContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
 
-  const [initialSelection] = useState(() => decodeSelections(searchParams.get("r")));
   const [initialUser] = useState(() => searchParams.get("u") || null);
 
   const [range, setRange] = useState<Range>("24h");
-  const [selected, setSelected] = useState<ResourceSelection[]>(initialSelection);
+  const [selected, setSelected] = useState<ResourceSelection[]>(() => decodeSelections(searchParams.get("r")));
+  // The resource selector keeps its own state, seeded at mount: remount it
+  // (new key + seed) when the selection changes from outside of it.
+  const [selector, setSelector] = useState(() => ({ key: 0, seed: decodeSelections(searchParams.get("r")) }));
+  const resetSelector = (seed: ResourceSelection[]) => setSelector((s) => ({ key: s.key + 1, seed }));
+
+  // Follow in-app navigation to another selection (e.g. a Top Resources link
+  // to ?r=agent:<id>): the page stays mounted, so adopt the new URL here.
+  const rParam = searchParams.get("r") ?? "";
+  const [syncedR, setSyncedR] = useState(rParam);
+  if (rParam !== syncedR) {
+    setSyncedR(rParam);
+    if (rParam !== encodeSelections(selected)) {
+      const next = decodeSelections(rParam);
+      setSelected(next);
+      resetSelector(next);
+    }
+  }
   const [selectedUser, setSelectedUser] = useState<string | null>(initialUser);
   const [userSearch, setUserSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -152,6 +168,7 @@ function ObservabilityContent() {
 
   const clearAllFilters = useCallback(() => {
     setSelected([]);
+    resetSelector([]);
     setSelectedUser(null);
     setUserSearch("");
     setStatusFilter("all");
@@ -371,8 +388,9 @@ function ObservabilityContent() {
             <Filter className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             {/* Resource selector */}
             <ResourceSelector
+              key={selector.key}
               onFilterChange={handleFilterChange}
-              initialSelection={initialSelection}
+              initialSelection={selector.seed}
             />
 
             {/* User search */}
