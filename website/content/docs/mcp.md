@@ -96,6 +96,42 @@ validation, permissions and side effects behave identically. Three things make t
   tools — lands in the audit log with your identity, the payload, the outcome and which surface it
   came from. Denied attempts included.
 
+## Fine-grained tool access
+
+Registering an upstream MCP server is no longer all or nothing. Each server can carry a **tool
+policy**, edited in the admin panel:
+
+- **Ordered allow/deny rules** on glob patterns (`delete_*`, `exec_command`), scoped to users and
+  groups — the first matching rule wins, and with no match the tool is allowed.
+- **Read-only callers**: users or groups that only get tools the upstream marks with `readOnlyHint`
+  (or that an admin override marks as read-only). Tools without annotations count as not read-only.
+- **Annotation overrides** that correct what the upstream server declares, and are re-published to
+  your MCP client.
+
+The policy applies to `tools/list` and to every call — over MCP and in the web chat — and each denial
+lands in the audit log.
+
+## Hundreds of tools? Search instead of listing
+
+Add `?mode=search` to the URL (or send `X-Agentgram-Tool-Mode: search`) and the server exposes just
+two tools: `search_tools(query, limit)` to find what you need and `call_tool(name, arguments)` to run
+it, with the same permission checks as a direct call. Admins can also turn this on automatically
+above a catalog size with the **`mcp_search_mode_threshold`** runtime setting.
+
+```bash
+claude mcp add --transport http agentgram "http://localhost:8080/mcp?mode=search"
+```
+
+For a curated slice instead, admins define **toolsets** — named sets of tool-name globs served at
+`/mcp/t/<toolset-id>`:
+
+```bash
+claude mcp add --transport http agentgram-sre http://localhost:8080/mcp/t/sre
+```
+
+A toolset only narrows the catalog; you still see only what you are entitled to, and the same login
+works for every toolset URL.
+
 ## Tips
 
 - Bump `MAX_MCP_OUTPUT_TOKENS` (e.g. to `50000`) in your client settings for agents that return

@@ -225,6 +225,99 @@ Notes:
 - `admin_query_audit` truncates conversation text to 500 characters; the web admin
   shows it in full.
 
+## Per-tool policy on upstream MCP servers
+
+Access to an upstream MCP server (`allowed_users` / `allowed_groups`) is all or
+nothing. A **tool policy** narrows it per tool, so you can, for example, register
+a Kubernetes MCP server for the whole team but keep `delete_*` and
+`exec_command` to the SRE group. It is edited in the admin panel (MCP server
+form → *Tool policy*) or sent as `tool_policy` to
+`POST/PUT /api/admin/mcp` and `admin_create_mcp_server` /
+`admin_update_mcp_server`:
+
+```json
+{
+  "tool_policy": {
+    "rules": [
+      { "pattern": "delete_*",     "effect": "allow", "groups": ["/sre"] },
+      { "pattern": "delete_*",     "effect": "deny" },
+      { "pattern": "exec_command", "effect": "deny", "users": ["intern@example.com"] }
+    ],
+    "read_only_groups": ["/support"],
+    "read_only_users": [],
+    "annotation_overrides": { "get_secret": "destructive" }
+  }
+}
+```
+
+- **Rules** are evaluated top to bottom and the **first match wins**. `pattern` is
+  a glob over the upstream tool name (`*`, `?`, `[a-z]`). A rule with no users and
+  no groups applies to everyone; `"*"` in `users` also means everyone. When no rule
+  matches, the tool is allowed — an empty policy changes nothing.
+- **Read-only callers** (`read_only_users` / `read_only_groups`) only get tools
+  classified as read-only, even when a rule allows something else. A tool is
+  read-only when its `annotation_overrides` entry says `read_only`, or — absent an
+  override — when the upstream server declares `readOnlyHint: true`. Tools with no
+  annotations are treated as **not** read-only (fail closed).
+- **Annotation overrides** (keyed by exact upstream tool name, value `read_only`
+  or `destructive`) correct what the upstream declares. They feed the read-only
+  check and the `readOnlyHint` / `destructiveHint` annotations Agentgram publishes
+  to MCP clients (upstream annotations are passed through otherwise).
+- **Enforced everywhere.** Denied tools disappear from `tools/list` and from the
+  tool list the web chat offers to the model, and a call by name is refused on
+  both the MCP endpoint and the web chat paths (single and multi-server). The
+  policy narrows the server-level permission; admins are not exempt.
+- **Every denial is audited** (`audit_events`, `status=denied`,
+  `error_type=tool_policy`, `source=mcp|web`).
+- On update, omitting `tool_policy` keeps the stored policy; `{}` clears it.
+
+## Progressive tool discovery
+
+With many upstream servers a caller can face hundreds of tools: every schema costs
+client context, models pick the wrong tool more often, and some clients cap the
+tool count. Agentgram offers two remedies.
+
+### Search mode
+
+In search mode `tools/list` returns just two meta-tools:
+
+| Tool | Arguments | What it does |
+|---|---|---|
+| `search_tools` | `query` (required), `limit` (default 10, max 50) | Ranks the caller's catalog by name and description and returns matching tools with their `inputSchema` |
+| `call_tool` | `name` (required), `arguments` (object) | Calls a tool found with `search_tools` |
+
+Search results and `call_tool` go through exactly the same permission, tool-policy
+and toolset checks as a direct call; calling a tool directly by its real name
+keeps working too. An empty query lists the catalog alphabetically.
+
+Search mode is chosen per connection, in this order:
+
+1. `?mode=search` or `?mode=full` on the URL (`https://agentgram.example.com/mcp?mode=search`);
+2. the `X-Agentgram-Tool-Mode: search|full` request header;
+3. the runtime setting **`mcp_search_mode_threshold`** (*General configuration* →
+   *MCP* → "Search mode above N tools"): when the caller's catalog has more than N
+   tools, search mode kicks in. `0` (the default) disables the automatic switch.
+
+### Toolsets
+
+A **toolset** is an admin-defined slice of the catalog served at its own URL:
+
+```
+https://agentgram.example.com/mcp/t/<toolset-id>
+```
+
+It lists glob patterns over *published* tool names (e.g. `mcp_kubernetes__*`,
+`ask_logs-agent`, `skill__*`). Through that URL a client sees and can call only
+matching tools — always intersected with the caller's own permissions and tool
+policies, never widening them. Search mode works inside a toolset too
+(`/mcp/t/sre?mode=search`). An unknown toolset id answers HTTP 404 with a JSON-RPC error.
+
+Toolsets are managed in the admin panel (*Toolsets*) or via
+`GET/POST /api/admin/toolsets` and `GET/PUT/DELETE /api/admin/toolsets/{id}`
+(editors create and edit, admins delete). Toolset URLs share the host's OAuth
+protected-resource metadata and token audience with `/mcp`, so a client that is
+already signed in to `/mcp` reuses the same login.
+
 ## Usage examples
 
 ### Investigate an incident
