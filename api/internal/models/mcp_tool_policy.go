@@ -213,7 +213,13 @@ func (p *MCPToolPolicy) Decide(req ToolRequest) ToolDecision {
 			}
 			continue
 		}
-		holds, failed := rule.constraintsHold(req)
+		holds, failed, evalErr := rule.constraintsHold(req)
+		if evalErr != nil {
+			// Fail closed: an expression we cannot evaluate denies the call
+			// for allow and deny rules alike. Guard optional arguments with
+			// has(args.x) to avoid this.
+			return ToolDecision{Allowed: false, Reason: fmt.Sprintf("tool rule %d (%s): cel expression could not be evaluated: %v", n, rule.Pattern, evalErr), Message: rule.Message, Rule: n}
+		}
 		if rule.Effect == ToolRuleAllow {
 			if holds {
 				allowedBy = n

@@ -306,8 +306,9 @@ search their own indices:
   `args.index.startsWith('logs-' + user.email.split('@')[0])` or
   `'sre' in user.groups || !args.namespace.startsWith('prod')`. Expressions are
   type-checked when the policy is saved (a syntax error is a `400`), run with a
-  cost limit and a 50 ms timeout, and **an evaluation error counts as false**
-  (e.g. `args.region == 'eu'` when the call has no `region`; use `has(args.region)`).
+  cost limit and a 50 ms timeout. **An evaluation error denies the call**, for
+  allow and deny rules alike (fail closed): e.g. `args.region == 'eu'` when the
+  call has no `region`. Guard optional arguments with `has(args.region)`.
 - **`message`** — what the caller is told when the rule denies a call (the model
   in the web chat, or the MCP client as an `isError` result).
 

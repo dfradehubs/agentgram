@@ -184,19 +184,26 @@ func (c MCPToolCondition) describe() string {
 }
 
 // constraintsHold evaluates every condition and the CEL expression. failed
-// names the first check that did not hold.
-func (r *MCPToolRule) constraintsHold(req ToolRequest) (bool, string) {
+// names the first check that did not hold. evalErr is set when the CEL
+// expression could not be evaluated (missing key, cost limit, timeout, non-bool
+// result): callers must then deny, whatever the rule's effect, so a broken or
+// unguarded expression never fails open.
+func (r *MCPToolRule) constraintsHold(req ToolRequest) (holds bool, failed string, evalErr error) {
 	for _, c := range r.Conditions {
 		if !c.holds(req.Args) {
-			return false, c.describe()
+			return false, c.describe(), nil
 		}
 	}
 	if expr := strings.TrimSpace(r.CEL); expr != "" {
-		if !evalCEL(expr, req) {
-			return false, "cel expression"
+		ok, err := evalCEL(expr, req)
+		if err != nil {
+			return false, "cel expression", err
+		}
+		if !ok {
+			return false, "cel expression", nil
 		}
 	}
-	return true, ""
+	return true, "", nil
 }
 
 // ---- compiled caches ------------------------------------------------------
@@ -281,11 +288,11 @@ func CompileToolCEL(expr string) (cel.Program, error) {
 }
 
 // evalCEL runs a rule expression. Any error (compile, cost, timeout, a missing
-// key in args, a non-bool result) counts as false.
-func evalCEL(expr string, req ToolRequest) bool {
+// key in args, a non-bool result) is returned so the caller can fail closed.
+func evalCEL(expr string, req ToolRequest) (bool, error) {
 	prg, err := CompileToolCEL(expr)
 	if err != nil {
-		return false
+		return false, err
 	}
 	args := req.Args
 	if args == nil {
@@ -304,8 +311,11 @@ func evalCEL(expr string, req ToolRequest) bool {
 		"user":   map[string]interface{}{"email": req.Email, "groups": groups},
 	})
 	if err != nil {
-		return false
+		return false, err
 	}
 	b, ok := out.Value().(bool)
-	return ok && b
+	if !ok {
+		return false, fmt.Errorf("cel expression returned %T, want bool", out.Value())
+	}
+	return b, nil
 }

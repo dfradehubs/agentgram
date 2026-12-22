@@ -120,16 +120,24 @@ func TestToolCELVariables(t *testing.T) {
 		"args.index.matches('^logs-team-y')":        false,
 		"has(args.region) && args.region == 'eu'":   false,
 		"!has(args.region)":                         true,
-		// Evaluation errors count as false: a missing key, a type error.
-		"args.region == 'eu'": false,
-		"args.index > 3":      false,
+	}
+	// Evaluation errors (a missing key, a type error) are reported, so the
+	// policy can fail closed.
+	for _, expr := range []string{"args.region == 'eu'", "args.index > 3"} {
+		if _, err := evalCEL(expr, req); err == nil {
+			t.Fatalf("%s: want an evaluation error", expr)
+		}
 	}
 	for expr, want := range tests {
 		t.Run(expr, func(t *testing.T) {
 			if _, err := CompileToolCEL(expr); err != nil {
 				t.Fatalf("compile: %v", err)
 			}
-			if got := evalCEL(expr, req); got != want {
+			got, err := evalCEL(expr, req)
+			if err != nil {
+				t.Fatalf("eval: %v", err)
+			}
+			if got != want {
 				t.Fatalf("eval = %v, want %v", got, want)
 			}
 		})
@@ -143,8 +151,9 @@ func TestToolCELCostLimit(t *testing.T) {
 	for i := range items {
 		items[i] = float64(i)
 	}
-	if evalCEL(expr, ToolRequest{Args: map[string]interface{}{"items": items}}) {
-		t.Fatal("an over-budget expression must evaluate to false")
+	ok, err := evalCEL(expr, ToolRequest{Args: map[string]interface{}{"items": items}})
+	if ok || err == nil {
+		t.Fatal("an over-budget expression must fail with an error, not a hang")
 	}
 }
 
@@ -181,7 +190,7 @@ func TestToolPolicyConstraintSemantics(t *testing.T) {
 		{"rule for another group does not apply", call{"search_logs", `{"index":"logs-billing"}`, []string{"team-y"}}, true, 0, ""},
 		{"deny+constraints, holds: denied", call{"delete_pod", `{"namespace":"prod-eu"}`, nil}, false, 2, ""},
 		{"deny+constraints, fails: skipped", call{"delete_pod", `{"namespace":"dev"}`, nil}, true, 0, ""},
-		{"deny+cel eval error: skipped", call{"delete_pod", `{}`, nil}, true, 0, ""},
+		{"deny+cel eval error: fails closed", call{"delete_pod", `{}`, nil}, false, 2, ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
