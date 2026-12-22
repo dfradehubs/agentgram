@@ -218,7 +218,7 @@ func TestAdminToolAnnotations(t *testing.T) {
 			if tool.readOnly && tool.destructive {
 				t.Error("a read-only tool cannot be destructive")
 			}
-			if tool.method != http.MethodGet && tool.readOnly {
+			if tool.method != http.MethodGet && tool.readOnly && !strings.HasSuffix(tool.path, "/evaluate") {
 				t.Errorf("%s is not a GET but claims readOnlyHint", tool.method)
 			}
 			if !tool.readOnly && !strings.Contains(tool.description, "Do NOT call it unless") &&
@@ -272,6 +272,30 @@ func TestAdminToolDispatchesToRouter(t *testing.T) {
 			name: "metrics per agent timeline", tool: "admin_metrics",
 			args:       map[string]interface{}{"scope": "agent", "view": "timeline", "id": "kube-agent"},
 			wantMethod: http.MethodGet, wantPath: "/metrics/agents/kube-agent/timeline",
+		},
+		{
+			name: "list toolsets", tool: "admin_list_toolsets",
+			wantMethod: http.MethodGet, wantPath: "/toolsets",
+		},
+		{
+			name: "get toolset", tool: "admin_get_toolset", args: map[string]interface{}{"id": "observability"},
+			wantMethod: http.MethodGet, wantPath: "/toolsets/observability",
+		},
+		{
+			name: "create toolset", tool: "admin_create_toolset",
+			args:       map[string]interface{}{"body": map[string]interface{}{"id": "obs", "name": "Obs", "tools": []interface{}{"mcp_logs__*"}}},
+			wantMethod: http.MethodPost, wantPath: "/toolsets", wantBody: `{"id":"obs","name":"Obs","tools":["mcp_logs__*"]}`,
+		},
+		{
+			name: "delete toolset", tool: "admin_delete_toolset", args: map[string]interface{}{"id": "obs"},
+			wantMethod: http.MethodDelete, wantPath: "/toolsets/obs",
+		},
+		{
+			name: "evaluate tool policy", tool: "admin_evaluate_tool_policy",
+			args: map[string]interface{}{"id": "logs", "body": map[string]interface{}{
+				"tool": "search_logs", "arguments": map[string]interface{}{"index": "logs-a"}, "groups": []interface{}{"team-x"}}},
+			wantMethod: http.MethodPost, wantPath: "/mcp/logs/tool-policy/evaluate",
+			wantBody: `{"arguments":{"index":"logs-a"},"groups":["team-x"],"tool":"search_logs"}`,
 		},
 		{
 			name: "settings update", tool: "admin_update_settings",

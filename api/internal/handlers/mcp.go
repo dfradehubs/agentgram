@@ -150,7 +150,7 @@ func (h *MCPHandler) toolCaller(r *http.Request, userEmail string, userGroups []
 	return mcp.Caller{
 		Email:  userEmail,
 		Groups: userGroups,
-		OnDenied: func(server *mcp.ServerInfo, tool, reason string) {
+		OnDenied: func(server *mcp.ServerInfo, tool string, args map[string]interface{}, reason string) {
 			h.logger.Warn("MCP tool call denied by tool policy",
 				zap.String("server_id", server.Config.ID),
 				zap.String("tool", tool),
@@ -161,7 +161,7 @@ func (h *MCPHandler) toolCaller(r *http.Request, userEmail string, userGroups []
 				ResourceType: models.AuditResourceMCP, ResourceID: server.Config.ID, ResourceName: server.Config.Name,
 				Source: models.AuditSourceWeb, Client: client, SessionID: sessionID,
 				Action: models.AuditActionMCPTool, Prompt: tool,
-				ToolCalls: []models.AuditToolCall{{Name: tool}},
+				ToolCalls: []models.AuditToolCall{{Name: tool, Arguments: auditArgs(args)}},
 				Status:    models.AuditStatusDenied, ErrorType: models.AuditErrorToolPolicy, ErrorMsg: reason,
 			}, h.logger)
 		},
@@ -1050,4 +1050,16 @@ func firstMessagePreview(messages []mcp.ChatMessage) string {
 		}
 	}
 	return "MCP Chat"
+}
+
+// auditArgs renders tool-call arguments for an audit record.
+func auditArgs(args map[string]interface{}) string {
+	if len(args) == 0 {
+		return ""
+	}
+	b, err := json.Marshal(args)
+	if err != nil {
+		return ""
+	}
+	return string(b)
 }

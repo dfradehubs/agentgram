@@ -14,6 +14,7 @@ import (
 	"github.com/dfradehubs/agentgram-api/internal/metrics"
 	"github.com/dfradehubs/agentgram-api/internal/proxy"
 	"github.com/dfradehubs/agentgram-api/internal/pubsub"
+	"github.com/dfradehubs/agentgram-api/internal/repository"
 	"github.com/dfradehubs/agentgram-api/internal/repository/postgres"
 	"github.com/dfradehubs/agentgram-api/internal/runtime"
 	"github.com/dfradehubs/agentgram-api/internal/server"
@@ -189,7 +190,7 @@ func main() {
 	agentRepo := postgres.NewAgentRepository(pool)
 	mcpRepo := postgres.NewMCPServerRepository(pool)
 	skillRepo := postgres.NewSkillRepository(pool)
-	toolsetRepo := postgres.NewToolsetRepository(pool)
+	toolsetRepo := repository.NewCachedToolsetRepository(postgres.NewToolsetRepository(pool), 30*time.Second)
 	auditEventRepo := postgres.NewAuditEventRepository(pool)
 	auditRepo := postgres.NewAuditRepository(pool)
 	llmRepo := postgres.NewLLMModelRepository(pool, dataCipher)

@@ -2,11 +2,12 @@ package mcp
 
 import "github.com/dfradehubs/agentgram-api/internal/models"
 
-// ToolAccess decides whether the caller may use the server tool toolName under
-// the server's tool policy. It does not check server-level access (HasAccess);
-// callers check that first. The upstream readOnlyHint comes from the cached
-// tool list, so a tool the server no longer lists is judged without one.
-func (s *ServerInfo) ToolAccess(toolName, userEmail string, userGroups []string) models.ToolDecision {
+// ToolAccess decides whether the caller may call the server tool toolName with
+// args under the server's tool policy, argument constraints included. It does
+// not check server-level access (HasAccess); callers check that first. The
+// upstream readOnlyHint comes from the cached tool list, so a tool the server
+// no longer lists is judged without one.
+func (s *ServerInfo) ToolAccess(toolName string, args map[string]interface{}, userEmail string, userGroups []string) models.ToolDecision {
 	policy := s.config().ToolPolicy
 	if policy.IsEmpty() {
 		return models.ToolDecision{Allowed: true}
@@ -18,7 +19,13 @@ func (s *ServerInfo) ToolAccess(toolName, userEmail string, userGroups []string)
 			break
 		}
 	}
-	return policy.Evaluate(toolName, readOnly, userEmail, userGroups)
+	if args == nil {
+		args = map[string]interface{}{}
+	}
+	return policy.Decide(models.ToolRequest{
+		Tool: toolName, Server: s.Config.ID, Email: userEmail, Groups: userGroups,
+		Args: args, UpstreamReadOnly: readOnly,
+	})
 }
 
 // VisibleTools returns the cached tools the caller may use under the server's

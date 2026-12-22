@@ -73,22 +73,27 @@ type MultiChatRequest struct {
 type Caller struct {
 	Email    string
 	Groups   []string
-	OnDenied func(server *ServerInfo, tool, reason string)
+	OnDenied func(server *ServerInfo, tool string, args map[string]interface{}, reason string)
 }
 
-// deniedText is what the model gets back for a tool the policy refuses.
+// deniedText is what the model gets back for a tool call the policy refuses.
 const deniedText = "Error: access to this tool is denied by policy"
 
-// guard checks a tool call against the server's tool policy for the caller.
-func (c Caller) guard(server *ServerInfo, tool string) bool {
-	decision := server.ToolAccess(tool, c.Email, c.Groups)
+// guard checks a tool call, arguments included, against the server's tool
+// policy for the caller. On denial it returns the text for the model.
+func (c Caller) guard(server *ServerInfo, tool string, args map[string]interface{}) (string, bool) {
+	decision := server.ToolAccess(tool, args, c.Email, c.Groups)
 	if decision.Allowed {
-		return true
+		return "", true
 	}
 	if c.OnDenied != nil {
-		c.OnDenied(server, tool, decision.Reason)
+		c.OnDenied(server, tool, args, decision.Reason)
 	}
-	return false
+	text := deniedText
+	if msg := decision.CallerReason(); msg != "" {
+		text += ": " + msg
+	}
+	return text, false
 }
 
 // Chat handles the full chat loop: LLM -> tool calls -> LLM -> ... -> final response
@@ -129,8 +134,8 @@ func (o *ChatOrchestrator) Chat(ctx context.Context, w http.ResponseWriter, serv
 			return tc.Name, "", false
 		},
 		Execute: func(ctx context.Context, tc LLMToolCall) string {
-			if !caller.guard(server, tc.Name) {
-				return deniedText
+			if denied, ok := caller.guard(server, tc.Name, tc.Arguments); !ok {
+				return denied
 			}
 			result, err := server.Client.CallToolWithHeaders(ctx, tc.Name, tc.Arguments, extraHeaders)
 			if err != nil {
@@ -235,8 +240,8 @@ func (o *ChatOrchestrator) ChatMulti(ctx context.Context, w http.ResponseWriter,
 			}
 			realToolName := parts[1]
 			serverID := parts[0]
-			if !caller.guard(targetServer, realToolName) {
-				return deniedText
+			if denied, ok := caller.guard(targetServer, realToolName, tc.Arguments); !ok {
+				return denied
 			}
 			result, err := targetServer.Client.CallToolWithHeaders(ctx, realToolName, tc.Arguments, headersByServer[targetServer.Config.ID])
 			if err != nil {
