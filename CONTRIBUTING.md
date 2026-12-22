@@ -17,6 +17,25 @@ Laptop mode (embedded Redis + Postgres):
 cd api && CONFIG_PATH=configs/config.laptop.yaml go run ./cmd/server
 ```
 
+## End-to-end tests
+
+The Playwright suite in `web/e2e` runs against a stack built from source, with
+auth off (every request is the anonymous admin) and a deterministic upstream MCP
+server, `api/test/mock-mcp`, that exposes `search_logs`, `get_pod_logs`,
+`delete_pod` and `restart_deployment` and echoes its arguments:
+
+```bash
+docker compose -f docker/e2e/docker-compose.yaml up -d --build --wait
+cd web && npx playwright install chromium   # first time only
+E2E_EXTERNAL=1 npx playwright test
+docker compose -f docker/e2e/docker-compose.yaml down -v
+```
+
+The web listens on `:3000`, the API on `:8080` and the mock on `:9100`
+(reachable from the API as `http://mock-mcp:9100/mcp`). If those ports are
+taken, set `E2E_WEB_PORT`, `E2E_API_PORT` and `E2E_MOCK_PORT` for compose and
+`E2E_BASE_URL=http://localhost:<E2E_WEB_PORT>` for Playwright.
+
 ## Pull requests
 
 - Keep PRs focused.
