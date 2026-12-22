@@ -93,9 +93,11 @@ type MCPServerResponse struct {
 	OAuth2Connected bool   `json:"oauth2_connected,omitempty"`
 }
 
-func serverToResponse(s *mcp.ServerInfo) MCPServerResponse {
+// serverToResponse describes a server to a caller: the tool count is what the
+// server's tool policy leaves visible to that caller.
+func serverToResponse(s *mcp.ServerInfo, userEmail string, userGroups []string) MCPServerResponse {
 	status, statusErr := s.GetStatus()
-	tools := s.GetTools()
+	tools := s.VisibleTools(userEmail, userGroups)
 	return MCPServerResponse{
 		ID:          s.Config.ID,
 		Name:        s.Config.Name,
@@ -139,6 +141,31 @@ func (h *MCPHandler) requireUserHeaders(w http.ResponseWriter, ctx context.Conte
 		return nil, false
 	}
 	return headers, true
+}
+
+// toolCaller binds a web chat to the caller, so the server tool policy filters
+// the tools offered to the model and refuses (and audits) any other call.
+func (h *MCPHandler) toolCaller(r *http.Request, userEmail string, userGroups []string, sessionID string) mcp.Caller {
+	client := r.UserAgent()
+	return mcp.Caller{
+		Email:  userEmail,
+		Groups: userGroups,
+		OnDenied: func(server *mcp.ServerInfo, tool, reason string) {
+			h.logger.Warn("MCP tool call denied by tool policy",
+				zap.String("server_id", server.Config.ID),
+				zap.String("tool", tool),
+				zap.String("user_email", userEmail),
+				zap.String("reason", reason))
+			recordAuditEvent(h.auditRepo, h.auditSettings, &models.AuditEvent{
+				UserEmail: userEmail, UserGroups: userGroups,
+				ResourceType: models.AuditResourceMCP, ResourceID: server.Config.ID, ResourceName: server.Config.Name,
+				Source: models.AuditSourceWeb, Client: client, SessionID: sessionID,
+				Action: models.AuditActionMCPTool, Prompt: tool,
+				ToolCalls: []models.AuditToolCall{{Name: tool}},
+				Status:    models.AuditStatusDenied, ErrorType: models.AuditErrorToolPolicy, ErrorMsg: reason,
+			}, h.logger)
+		},
+	}
 }
 
 // ListServers handles GET /api/mcp/servers
@@ -194,7 +221,7 @@ func (h *MCPHandler) ListServers(w http.ResponseWriter, r *http.Request) {
 
 	result := make([]MCPServerResponse, 0, len(accessible))
 	for _, s := range accessible {
-		resp := serverToResponse(s)
+		resp := serverToResponse(s, userEmail, userGroups)
 		if s.Config.IsOAuth2() && h.oauth2Mgr != nil && h.mcpRepo != nil {
 			mcpServer, err := h.mcpRepo.Get(r.Context(), s.Config.ID)
 			if err == nil {
@@ -247,8 +274,8 @@ func (h *MCPHandler) ListTools(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Return cached tools from registry
-	tools := server.GetTools()
+	// Return the cached tools the caller's tool policy leaves visible
+	tools := server.VisibleTools(claims.GetEmail(), claims.GetGroups())
 	if tools == nil {
 		tools = []mcp.Tool{}
 	}
@@ -289,7 +316,7 @@ func (h *MCPHandler) Reconnect(w http.ResponseWriter, r *http.Request) {
 		// Still return the server info with error status
 		if info != nil {
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(serverToResponse(info))
+			json.NewEncoder(w).Encode(serverToResponse(info, claims.GetEmail(), claims.GetGroups()))
 			return
 		}
 		writeJSONError(w, err.Error(), http.StatusInternalServerError)
@@ -297,7 +324,7 @@ func (h *MCPHandler) Reconnect(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(serverToResponse(info))
+	json.NewEncoder(w).Encode(serverToResponse(info, claims.GetEmail(), claims.GetGroups()))
 }
 
 // Chat handles POST /api/mcp/servers/{id}/chat
@@ -403,7 +430,7 @@ func (h *MCPHandler) Chat(w http.ResponseWriter, r *http.Request) {
 		metrics.ActiveStreams.WithLabelValues("mcp", serverID).Inc()
 	}
 
-	runResult, err := h.orchestrator.Chat(ctx, w, server, &req, sessionID, h.store, extraHeaders)
+	runResult, err := h.orchestrator.Chat(ctx, w, server, &req, sessionID, h.store, extraHeaders, h.toolCaller(r, claims.GetEmail(), claims.GetGroups(), sessionID))
 
 	durationMs := int(time.Since(requestStart).Milliseconds())
 	if metrics.IsEnabled() {
@@ -647,7 +674,7 @@ func (h *MCPHandler) ChatMulti(w http.ResponseWriter, r *http.Request) {
 		metrics.ActiveStreams.WithLabelValues("mcp", resourceID).Inc()
 	}
 
-	runResult, err := h.orchestrator.ChatMulti(ctx, w, servers, &req, sessionID, h.store, headersByServer)
+	runResult, err := h.orchestrator.ChatMulti(ctx, w, servers, &req, sessionID, h.store, headersByServer, h.toolCaller(r, userEmail, claims.GetGroups(), sessionID))
 
 	durationMs := int(time.Since(requestStart).Milliseconds())
 	if metrics.IsEnabled() {

@@ -14,6 +14,8 @@ import (
 
 	"strings"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/dfradehubs/agentgram-api/internal/agents"
 	"github.com/dfradehubs/agentgram-api/internal/audit"
 	"github.com/dfradehubs/agentgram-api/internal/auth"
@@ -56,7 +58,49 @@ type Handler struct {
 	settings          *appsettings.Service
 	auditRepo         repository.AuditEventRepository
 	adminRouter       http.Handler
+	toolsetRepo       repository.ToolsetRepository
 	logger            *zap.Logger
+}
+
+// SetToolsetRepo enables the /mcp/t/<toolset> endpoints.
+func (h *Handler) SetToolsetRepo(repo repository.ToolsetRepository) {
+	h.toolsetRepo = repo
+}
+
+// HandleToolsetMCP handles POST /mcp/t/{toolset}: the MCP endpoint narrowed to
+// an admin-defined toolset. Authentication, sessions and every permission are
+// the same as /mcp; only the catalog is smaller.
+func (h *Handler) HandleToolsetMCP(w http.ResponseWriter, r *http.Request) {
+	toolset, ok := h.lookupToolset(w, r)
+	if !ok {
+		return
+	}
+	view := toolViewFrom(r.Context())
+	view.Toolset = toolset
+	h.HandleMCP(w, r.WithContext(withToolView(r.Context(), view)))
+}
+
+// lookupToolset resolves the {toolset} URL parameter, answering 404 itself.
+func (h *Handler) lookupToolset(w http.ResponseWriter, r *http.Request) (*models.Toolset, bool) {
+	id := chi.URLParam(r, "toolset")
+	if h.toolsetRepo == nil || models.ValidateToolsetID(id) != nil {
+		h.writeJSON(w, http.StatusNotFound, h.server.MarshalError(nil, errCodeInvalidRequest, "toolset not found"))
+		return nil, false
+	}
+	toolset, err := h.toolsetRepo.Get(r.Context(), id)
+	if err != nil || toolset == nil {
+		h.writeJSON(w, http.StatusNotFound, h.server.MarshalError(nil, errCodeInvalidRequest, "toolset not found"))
+		return nil, false
+	}
+	return toolset, true
+}
+
+// searchThreshold is the mcp_search_mode_threshold runtime setting (0 = off).
+func (h *Handler) searchThreshold() int {
+	if h.settings == nil {
+		return 0
+	}
+	return h.settings.Int(appsettings.KeyMCPSearchThreshold)
 }
 
 // SetAdminRouter wires the admin HTTP router so the administration tools can
@@ -129,6 +173,12 @@ func (h *Handler) HandleMCP(w http.ResponseWriter, r *http.Request) {
 	userEmail := claims.GetEmail()
 	userGroups := claims.GetGroups()
 
+	// The catalog this request sees: an optional toolset (set by
+	// HandleToolsetMCP) and an optional explicit tool mode (?mode= or header).
+	view := toolViewFrom(r.Context())
+	view.Mode = requestedToolMode(r)
+	r = r.WithContext(withToolView(r.Context(), view))
+
 	var req jsonRPCRequest
 	if err := json.Unmarshal(body, &req); err != nil {
 		h.writeJSON(w, http.StatusOK, h.server.MarshalError(nil, errCodeParse, "parse error"))
@@ -159,6 +209,8 @@ func (h *Handler) HandleMCP(w http.ResponseWriter, r *http.Request) {
 
 	if req.Method == "tools/list" {
 		h.warmPerUserServers(r.Context(), userEmail, userGroups)
+		h.writeJSON(w, http.StatusOK, h.server.HandleToolsList(req.ID, userEmail, userGroups, view, h.searchThreshold()))
+		return
 	}
 
 	resp, err := h.server.HandleMessage(body, userEmail, userGroups)
@@ -564,6 +616,23 @@ func (h *Handler) handleToolsCall(w http.ResponseWriter, r *http.Request, req js
 		return
 	}
 
+	// Meta tools of progressive discovery. Always callable: they only ever
+	// reach tools the caller could call directly.
+	switch params.Name {
+	case searchToolName:
+		h.handleSearchTools(w, r, req, params.Arguments, userEmail, userGroups)
+		return
+	case callToolName:
+		h.handleCallTool(w, r, req, params.Arguments, userEmail, userGroups, mcpSessionID)
+		return
+	}
+
+	// A toolset endpoint serves only its own tools, by name too.
+	if view := toolViewFrom(r.Context()); view.Toolset != nil && !view.Toolset.Allows(params.Name) {
+		h.writeJSON(w, http.StatusOK, h.server.MarshalError(req.ID, errCodeInvalidParams, fmt.Sprintf("unknown tool: %s", params.Name)))
+		return
+	}
+
 	// Handle list_agents utility tool
 	if params.Name == "list_agents" {
 		agentsList := h.server.ListAccessibleAgents(userEmail, userGroups)
@@ -815,6 +884,46 @@ func (h *Handler) recordAudit(ev *models.AuditEvent) {
 	audit.RecordEvent(h.auditRepo, ev, h.settings.Int(appsettings.KeyAuditMaxContentChars), h.logger)
 }
 
+// handleSearchTools answers search_tools over the caller's catalog in this view.
+func (h *Handler) handleSearchTools(w http.ResponseWriter, r *http.Request, req jsonRPCRequest, arguments json.RawMessage, userEmail string, userGroups []string) {
+	var args struct {
+		Query string `json:"query"`
+		Limit int    `json:"limit"`
+	}
+	if len(arguments) > 0 {
+		if err := json.Unmarshal(arguments, &args); err != nil {
+			h.writeJSON(w, http.StatusOK, h.server.MarshalError(req.ID, errCodeInvalidParams, "invalid arguments"))
+			return
+		}
+	}
+	h.warmPerUserServers(r.Context(), userEmail, userGroups)
+	result := h.server.SearchTools(userEmail, userGroups, toolViewFrom(r.Context()), args.Query, args.Limit)
+	data, _ := json.MarshalIndent(result, "", "  ")
+	h.writeJSON(w, http.StatusOK, h.server.MarshalToolResult(req.ID, string(data), false))
+}
+
+// handleCallTool runs call_tool(name, arguments) as a regular tools/call of
+// name, so every routing, permission, tool-policy and audit rule applies.
+func (h *Handler) handleCallTool(w http.ResponseWriter, r *http.Request, req jsonRPCRequest, arguments json.RawMessage, userEmail string, userGroups []string, mcpSessionID string) {
+	var args struct {
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments"`
+	}
+	if err := json.Unmarshal(arguments, &args); err != nil || args.Name == "" {
+		h.writeJSON(w, http.StatusOK, h.server.MarshalError(req.ID, errCodeInvalidParams, "call_tool needs a tool name"))
+		return
+	}
+	if isMetaTool(args.Name) {
+		h.writeJSON(w, http.StatusOK, h.server.MarshalError(req.ID, errCodeInvalidParams, fmt.Sprintf("%s cannot be called through call_tool", args.Name)))
+		return
+	}
+	if len(args.Arguments) == 0 || string(args.Arguments) == "null" {
+		args.Arguments = json.RawMessage(`{}`)
+	}
+	inner, _ := json.Marshal(map[string]interface{}{"name": args.Name, "arguments": args.Arguments})
+	h.handleToolsCall(w, r, jsonRPCRequest{JSONRPC: req.JSONRPC, ID: req.ID, Method: "tools/call", Params: inner}, userEmail, userGroups, mcpSessionID)
+}
+
 // handleSkillToolCall handles a tools/call for a skill tool. It returns the
 // skill's stored instruction content verbatim after re-checking access.
 func (h *Handler) handleSkillToolCall(w http.ResponseWriter, r *http.Request, req jsonRPCRequest, skillID, userEmail string, userGroups []string) {
@@ -890,6 +999,26 @@ func (h *Handler) handleMCPToolCall(w http.ResponseWriter, r *http.Request, req 
 	// Verify permissions
 	if !mcp.HasAccess(server, userEmail, userGroups) {
 		h.writeJSON(w, http.StatusOK, h.server.MarshalToolResult(req.ID, "Access denied to this MCP server", true))
+		return
+	}
+
+	// The server's tool policy: a tool hidden from tools/list must not be
+	// callable by name either.
+	if decision := server.ToolAccess(toolName, userEmail, userGroups); !decision.Allowed {
+		h.logger.Warn("MCP tool call denied by tool policy",
+			zap.String("server_id", serverID),
+			zap.String("tool", toolName),
+			zap.String("user_email", userEmail),
+			zap.String("reason", decision.Reason))
+		h.recordAudit(&models.AuditEvent{
+			UserEmail: userEmail, UserGroups: userGroups,
+			ResourceType: models.AuditResourceMCP, ResourceID: serverID, ResourceName: server.Config.Name,
+			Source: models.AuditSourceMCP, Client: r.UserAgent(), SessionID: mcpSessionID,
+			Action: models.AuditActionMCPTool, Prompt: toolName,
+			ToolCalls: []models.AuditToolCall{{Name: toolName, Arguments: string(arguments)}},
+			Status:    models.AuditStatusDenied, ErrorType: models.AuditErrorToolPolicy, ErrorMsg: decision.Reason,
+		})
+		h.writeJSON(w, http.StatusOK, h.server.MarshalToolResult(req.ID, "Access denied to this tool", true))
 		return
 	}
 

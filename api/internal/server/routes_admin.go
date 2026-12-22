@@ -48,6 +48,10 @@ func buildAdminRouter(
 	if adminDeps.SkillRepo != nil {
 		adminSkillsHandler = handlers.NewAdminSkillsHandler(adminDeps.SkillRepo, adminDeps.AuditRepo, logger)
 	}
+	var adminToolsetsHandler *handlers.AdminToolsetsHandler
+	if adminDeps.ToolsetRepo != nil {
+		adminToolsetsHandler = handlers.NewAdminToolsetsHandler(adminDeps.ToolsetRepo, adminDeps.AuditRepo, logger)
+	}
 
 	// Editor+ zone: view, create and edit agents, MCP servers and skills.
 	r.Group(func(r chi.Router) {
@@ -69,6 +73,13 @@ func buildAdminRouter(
 			r.Get("/skills/{id}", adminSkillsHandler.GetSkill)
 			r.Put("/skills/{id}", adminSkillsHandler.UpdateSkill)
 		}
+
+		if adminToolsetsHandler != nil {
+			r.Get("/toolsets", adminToolsetsHandler.ListToolsets)
+			r.Post("/toolsets", adminToolsetsHandler.CreateToolset)
+			r.Get("/toolsets/{id}", adminToolsetsHandler.GetToolset)
+			r.Put("/toolsets/{id}", adminToolsetsHandler.UpdateToolset)
+		}
 	})
 
 	// Admin-only zone: delete + permissions of the above, and every
@@ -85,6 +96,9 @@ func buildAdminRouter(
 		if adminSkillsHandler != nil {
 			r.Delete("/skills/{id}", adminSkillsHandler.DeleteSkill)
 			r.Put("/skills/{id}/permissions", adminSkillsHandler.UpdateSkillPermissions)
+		}
+		if adminToolsetsHandler != nil {
+			r.Delete("/toolsets/{id}", adminToolsetsHandler.DeleteToolset)
 		}
 
 		// Admin general configuration (runtime settings)

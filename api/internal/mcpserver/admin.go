@@ -59,7 +59,9 @@ const (
 	mcpBodyFields = "Required: id, name, transport (http|sse), url. " +
 		"Common optional: description, headers, allowed_users, allowed_groups, " +
 		"auth_type (none|forward|bearer|oauth2), bearer_token, auth_header_name, api_key_rules, " +
-		"oauth2_auth_server_url, oauth2_client_id, oauth2_client_secret, oauth2_scopes. " +
+		"oauth2_auth_server_url, oauth2_client_id, oauth2_client_secret, oauth2_scopes, " +
+		"tool_policy ({rules:[{pattern,effect:allow|deny,users,groups}], read_only_users, read_only_groups, " +
+		"annotation_overrides:{tool:read_only|destructive}}; first matching rule wins, omit to keep the current policy). " +
 		"Call admin_get_mcp_server on an existing server to see the exact shape."
 )
 

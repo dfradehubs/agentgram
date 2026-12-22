@@ -34,11 +34,11 @@ func (r *MCPServerRepository) Create(ctx context.Context, server *models.MCPServ
 	_, err = tx.Exec(ctx,
 		`INSERT INTO mcp_servers (id, name, description, transport, url, headers, forward_auth,
 		  auth_type, oauth2_auth_server_url, oauth2_client_id, oauth2_client_secret, oauth2_scopes, bearer_token,
-		  auth_header_name)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+		  auth_header_name, tool_policy)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
 		server.ID, server.Name, server.Description, server.Transport, server.URL, headersJSON, server.ForwardAuth,
 		authType, server.OAuth2AuthServerURL, server.OAuth2ClientID, server.OAuth2ClientSecret, server.OAuth2Scopes, server.BearerToken,
-		server.AuthHeaderName,
+		server.AuthHeaderName, marshalToolPolicy(server.ToolPolicy),
 	)
 	if err != nil {
 		return fmt.Errorf("insert mcp server: %w", err)
@@ -59,18 +59,19 @@ func (r *MCPServerRepository) Create(ctx context.Context, server *models.MCPServ
 
 func (r *MCPServerRepository) Get(ctx context.Context, id string) (*models.MCPServer, error) {
 	var s models.MCPServer
-	var headersJSON []byte
+	var headersJSON, policyJSON []byte
 	err := r.pool.QueryRow(ctx,
 		`SELECT id, name, description, transport, url, headers, forward_auth, created_at, updated_at,
 		        auth_type, oauth2_auth_server_url, oauth2_client_id, oauth2_client_secret, oauth2_scopes, bearer_token,
-		        auth_header_name
+		        auth_header_name, tool_policy
 		 FROM mcp_servers WHERE id = $1`, id,
 	).Scan(&s.ID, &s.Name, &s.Description, &s.Transport, &s.URL, &headersJSON, &s.ForwardAuth, &s.CreatedAt, &s.UpdatedAt,
 		&s.AuthType, &s.OAuth2AuthServerURL, &s.OAuth2ClientID, &s.OAuth2ClientSecret, &s.OAuth2Scopes, &s.BearerToken,
-		&s.AuthHeaderName)
+		&s.AuthHeaderName, &policyJSON)
 	if err != nil {
 		return nil, fmt.Errorf("get mcp server: %w", err)
 	}
+	s.ToolPolicy = unmarshalToolPolicy(policyJSON)
 
 	if len(headersJSON) > 0 {
 		_ = json.Unmarshal(headersJSON, &s.Headers)
@@ -103,7 +104,7 @@ func (r *MCPServerRepository) List(ctx context.Context) ([]*models.MCPServer, er
 	rows, err := r.pool.Query(ctx,
 		`SELECT id, name, description, transport, url, headers, forward_auth, created_at, updated_at,
 		        auth_type, oauth2_auth_server_url, oauth2_client_id, oauth2_client_secret, oauth2_scopes, bearer_token,
-		        auth_header_name
+		        auth_header_name, tool_policy
 		 FROM mcp_servers ORDER BY name`,
 	)
 	if err != nil {
@@ -114,12 +115,13 @@ func (r *MCPServerRepository) List(ctx context.Context) ([]*models.MCPServer, er
 	var servers []*models.MCPServer
 	for rows.Next() {
 		var s models.MCPServer
-		var headersJSON []byte
+		var headersJSON, policyJSON []byte
 		if err := rows.Scan(&s.ID, &s.Name, &s.Description, &s.Transport, &s.URL, &headersJSON, &s.ForwardAuth, &s.CreatedAt, &s.UpdatedAt,
 			&s.AuthType, &s.OAuth2AuthServerURL, &s.OAuth2ClientID, &s.OAuth2ClientSecret, &s.OAuth2Scopes, &s.BearerToken,
-			&s.AuthHeaderName); err != nil {
+			&s.AuthHeaderName, &policyJSON); err != nil {
 			return nil, fmt.Errorf("scan mcp server: %w", err)
 		}
+		s.ToolPolicy = unmarshalToolPolicy(policyJSON)
 		if len(headersJSON) > 0 {
 			_ = json.Unmarshal(headersJSON, &s.Headers)
 		}
@@ -319,4 +321,45 @@ func insertMCPAPIKeyRules(ctx context.Context, tx pgx.Tx, serverID string, rules
 		}
 	}
 	return nil
+}
+
+// SetToolPolicy replaces the server's tool policy. A nil or empty policy
+// removes every restriction.
+func (r *MCPServerRepository) SetToolPolicy(ctx context.Context, serverID string, policy *models.MCPToolPolicy) error {
+	tag, err := r.pool.Exec(ctx, `UPDATE mcp_servers SET tool_policy = $2, updated_at = NOW() WHERE id = $1`,
+		serverID, marshalToolPolicy(policy))
+	if err != nil {
+		return fmt.Errorf("set mcp tool policy: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("mcp server not found: %s", serverID)
+	}
+	return nil
+}
+
+func marshalToolPolicy(policy *models.MCPToolPolicy) []byte {
+	if policy == nil {
+		return []byte("{}")
+	}
+	data, err := json.Marshal(policy)
+	if err != nil {
+		return []byte("{}")
+	}
+	return data
+}
+
+// unmarshalToolPolicy returns nil for an empty or unreadable policy, so callers
+// can treat nil as "no restriction" without a second check.
+func unmarshalToolPolicy(data []byte) *models.MCPToolPolicy {
+	if len(data) == 0 {
+		return nil
+	}
+	var policy models.MCPToolPolicy
+	if err := json.Unmarshal(data, &policy); err != nil {
+		return nil
+	}
+	if policy.IsEmpty() && len(policy.AnnotationOverrides) == 0 {
+		return nil
+	}
+	return &policy
 }

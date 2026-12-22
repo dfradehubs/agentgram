@@ -26,6 +26,11 @@ const (
 	AuditActionAdminCreate = "admin_create"
 	AuditActionAdminUpdate = "admin_update"
 	AuditActionAdminDelete = "admin_delete"
+
+	// AuditStatusDenied marks a refused attempt; AuditErrorToolPolicy says the
+	// MCP server tool policy refused it (ErrorMsg carries the reason).
+	AuditStatusDenied    = "denied"
+	AuditErrorToolPolicy = "tool_policy"
 )
 
 // AuditToolCall is a tool invocation captured in an audit event, with arguments

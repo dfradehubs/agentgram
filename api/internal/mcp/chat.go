@@ -66,10 +66,35 @@ type MultiChatRequest struct {
 	SessionID string        `json:"session_id,omitempty"`
 }
 
+// Caller is who a chat runs for. The server tool policy is applied for it: the
+// model is only offered the tools the caller may use, and a call to any other
+// tool (a model can name a tool it was never offered) is refused and reported
+// through OnDenied.
+type Caller struct {
+	Email    string
+	Groups   []string
+	OnDenied func(server *ServerInfo, tool, reason string)
+}
+
+// deniedText is what the model gets back for a tool the policy refuses.
+const deniedText = "Error: access to this tool is denied by policy"
+
+// guard checks a tool call against the server's tool policy for the caller.
+func (c Caller) guard(server *ServerInfo, tool string) bool {
+	decision := server.ToolAccess(tool, c.Email, c.Groups)
+	if decision.Allowed {
+		return true
+	}
+	if c.OnDenied != nil {
+		c.OnDenied(server, tool, decision.Reason)
+	}
+	return false
+}
+
 // Chat handles the full chat loop: LLM -> tool calls -> LLM -> ... -> final response
 // Emits AG-UI SSE events to the ResponseWriter.
 // extraHeaders are passed to MCP tool calls (used for forward_auth servers).
-func (o *ChatOrchestrator) Chat(ctx context.Context, w http.ResponseWriter, server *ServerInfo, req *ChatRequest, sessionID string, sessionStore store.SessionStore, extraHeaders map[string]string) (*RunResult, error) {
+func (o *ChatOrchestrator) Chat(ctx context.Context, w http.ResponseWriter, server *ServerInfo, req *ChatRequest, sessionID string, sessionStore store.SessionStore, extraHeaders map[string]string, caller Caller) (*RunResult, error) {
 	// Check server connectivity before proceeding
 	status, statusErr := server.GetStatus()
 	if status != "connected" {
@@ -104,6 +129,9 @@ func (o *ChatOrchestrator) Chat(ctx context.Context, w http.ResponseWriter, serv
 			return tc.Name, "", false
 		},
 		Execute: func(ctx context.Context, tc LLMToolCall) string {
+			if !caller.guard(server, tc.Name) {
+				return deniedText
+			}
 			result, err := server.Client.CallToolWithHeaders(ctx, tc.Name, tc.Arguments, extraHeaders)
 			if err != nil {
 				o.logger.Warn("MCP tool call failed", zap.String("tool", tc.Name), zap.Error(err))
@@ -123,7 +151,7 @@ func (o *ChatOrchestrator) Chat(ctx context.Context, w http.ResponseWriter, serv
 		SessionID:         sessionID,
 		SessionStore:      sessionStore,
 		LLMClient:         o.newTracedLLMClient(modelCfg, "mcp-chat"),
-		Tools:             server.GetTools(),
+		Tools:             server.VisibleTools(caller.Email, caller.Groups),
 		Messages:          ConvertToLLMMessages(req.Messages),
 		Handler:           handler,
 		Parallel:          false,
@@ -135,7 +163,7 @@ func (o *ChatOrchestrator) Chat(ctx context.Context, w http.ResponseWriter, serv
 // ChatMulti handles multi-server MCP chat: combines tools from N servers, routes tool calls.
 // headersByServer holds each per-user server's own credential, keyed by server ID;
 // servers absent from it use their static client headers only.
-func (o *ChatOrchestrator) ChatMulti(ctx context.Context, w http.ResponseWriter, servers []*ServerInfo, req *MultiChatRequest, sessionID string, sessionStore store.SessionStore, headersByServer map[string]map[string]string) (*RunResult, error) {
+func (o *ChatOrchestrator) ChatMulti(ctx context.Context, w http.ResponseWriter, servers []*ServerInfo, req *MultiChatRequest, sessionID string, sessionStore store.SessionStore, headersByServer map[string]map[string]string, caller Caller) (*RunResult, error) {
 	// Separate connected vs disconnected servers
 	var connectedServers []*ServerInfo
 	var disconnectedNames []string
@@ -169,7 +197,7 @@ func (o *ChatOrchestrator) ChatMulti(ctx context.Context, w http.ResponseWriter,
 	var allTools []Tool
 	toolServerMap := make(map[string]*ServerInfo) // prefixedName -> server
 	for _, server := range connectedServers {
-		for _, t := range server.GetTools() {
+		for _, t := range server.VisibleTools(caller.Email, caller.Groups) {
 			prefixed := server.Config.ID + "__" + t.Name
 			allTools = append(allTools, Tool{
 				Name:        prefixed,
@@ -207,6 +235,9 @@ func (o *ChatOrchestrator) ChatMulti(ctx context.Context, w http.ResponseWriter,
 			}
 			realToolName := parts[1]
 			serverID := parts[0]
+			if !caller.guard(targetServer, realToolName) {
+				return deniedText
+			}
 			result, err := targetServer.Client.CallToolWithHeaders(ctx, realToolName, tc.Arguments, headersByServer[targetServer.Config.ID])
 			if err != nil {
 				o.logger.Warn("MCP tool call failed",

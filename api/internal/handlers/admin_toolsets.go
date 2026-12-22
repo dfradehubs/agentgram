@@ -1,0 +1,135 @@
+package handlers
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/dfradehubs/agentgram-api/internal/middleware"
+	"github.com/dfradehubs/agentgram-api/internal/models"
+	"github.com/dfradehubs/agentgram-api/internal/repository"
+	"go.uber.org/zap"
+)
+
+// AdminToolsetsHandler handles admin CRUD for toolsets.
+type AdminToolsetsHandler struct {
+	repo      repository.ToolsetRepository
+	auditRepo repository.AuditRepository
+	logger    *zap.Logger
+}
+
+// NewAdminToolsetsHandler creates a new admin toolsets handler.
+func NewAdminToolsetsHandler(repo repository.ToolsetRepository, auditRepo repository.AuditRepository, logger *zap.Logger) *AdminToolsetsHandler {
+	return &AdminToolsetsHandler{repo: repo, auditRepo: auditRepo, logger: logger}
+}
+
+// AdminToolsetRequest is the request body for creating/updating toolsets.
+type AdminToolsetRequest struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Tools       []string `json:"tools"`
+}
+
+// ListToolsets handles GET /api/admin/toolsets
+func (h *AdminToolsetsHandler) ListToolsets(w http.ResponseWriter, r *http.Request) {
+	toolsets, err := h.repo.List(r.Context())
+	if err != nil {
+		h.logger.Error("list toolsets failed", zap.Error(err))
+		http.Error(w, `{"error":"internal server error"}`, http.StatusInternalServerError)
+		return
+	}
+	if toolsets == nil {
+		toolsets = []*models.Toolset{}
+	}
+	writeAdminJSON(w, http.StatusOK, map[string]interface{}{"toolsets": toolsets})
+}
+
+// GetToolset handles GET /api/admin/toolsets/{id}
+func (h *AdminToolsetsHandler) GetToolset(w http.ResponseWriter, r *http.Request) {
+	t, err := h.repo.Get(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, `{"error":"toolset not found"}`, http.StatusNotFound)
+		return
+	}
+	writeAdminJSON(w, http.StatusOK, t)
+}
+
+// CreateToolset handles POST /api/admin/toolsets
+func (h *AdminToolsetsHandler) CreateToolset(w http.ResponseWriter, r *http.Request) {
+	var req AdminToolsetRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, `{"error":"invalid request body"}`, http.StatusBadRequest)
+		return
+	}
+	t := &models.Toolset{ID: req.ID, Name: req.Name, Description: req.Description, Tools: req.Tools}
+	if err := t.Validate(); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusBadRequest)
+		return
+	}
+	if err := h.repo.Create(r.Context(), t); err != nil {
+		h.logger.Error("create toolset failed", zap.Error(err))
+		http.Error(w, `{"error":"failed to create toolset"}`, http.StatusInternalServerError)
+		return
+	}
+	h.audit(r, "create", t.ID)
+	writeAdminJSON(w, http.StatusCreated, t)
+}
+
+// UpdateToolset handles PUT /api/admin/toolsets/{id}
+func (h *AdminToolsetsHandler) UpdateToolset(w http.ResponseWriter, r *http.Request) {
+	var req AdminToolsetRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, `{"error":"invalid request body"}`, http.StatusBadRequest)
+		return
+	}
+	t := &models.Toolset{ID: chi.URLParam(r, "id"), Name: req.Name, Description: req.Description, Tools: req.Tools}
+	if err := t.Validate(); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusBadRequest)
+		return
+	}
+	if err := h.repo.Update(r.Context(), t); err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			http.Error(w, `{"error":"toolset not found"}`, http.StatusNotFound)
+			return
+		}
+		h.logger.Error("update toolset failed", zap.Error(err))
+		http.Error(w, `{"error":"failed to update toolset"}`, http.StatusInternalServerError)
+		return
+	}
+	h.audit(r, "update", t.ID)
+	writeAdminJSON(w, http.StatusOK, t)
+}
+
+// DeleteToolset handles DELETE /api/admin/toolsets/{id}
+func (h *AdminToolsetsHandler) DeleteToolset(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if err := h.repo.Delete(r.Context(), id); err != nil {
+		http.Error(w, `{"error":"toolset not found"}`, http.StatusNotFound)
+		return
+	}
+	h.audit(r, "delete", id)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *AdminToolsetsHandler) audit(r *http.Request, action, id string) {
+	claims := middleware.GetUserFromContext(r.Context())
+	if claims == nil || h.auditRepo == nil {
+		return
+	}
+	h.auditRepo.Log(r.Context(), &models.AuditEntry{
+		UserEmail:    claims.GetEmail(),
+		Action:       action,
+		ResourceType: "toolset",
+		ResourceID:   id,
+	})
+}
+
+func writeAdminJSON(w http.ResponseWriter, status int, v interface{}) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}

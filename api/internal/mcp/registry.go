@@ -34,6 +34,7 @@ type MCPServerConfig struct {
 	BearerToken         string
 	AuthHeaderName      string
 	APIKeyRules         []models.MCPAPIKeyRule
+	ToolPolicy          *models.MCPToolPolicy
 }
 
 // IsOAuth2 returns true if the server uses OAuth2 authentication.
@@ -305,6 +306,7 @@ func mcpServerToConfig(s *models.MCPServer) MCPServerConfig {
 		BearerToken:         s.BearerToken,
 		AuthHeaderName:      s.AuthHeaderName,
 		APIKeyRules:         s.APIKeyRules,
+		ToolPolicy:          s.ToolPolicy,
 	}
 }
 
