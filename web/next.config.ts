@@ -7,6 +7,10 @@ const nextConfig: NextConfig = {
   // streamed text would only appear once the whole message is written). Static
   // asset compression should be handled at the edge (ingress/CDN/service mesh).
   compress: false,
+  // ponytail: we never use next/image, so the built-in Image Optimization API
+  // (/_next/image) is pure attack surface — it decodes attacker-supplied bytes
+  // through sharp/libvips/libheif. Turning it off removes that path entirely.
+  images: { unoptimized: true },
   async headers() {
     return [
       {

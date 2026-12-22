@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-
+	"regexp"
 	"strings"
 
 	"github.com/dfradehubs/agentgram-api/internal/agents"
@@ -68,6 +68,15 @@ const groupToolPrefix = "group__"
 // other tool prefixes so routing never depends on precedence.
 const skillToolPrefix = "skill__"
 
+// validToolName is the rule LLM providers enforce on every entry of a request's
+// tools array (Anthropic: tools.N.custom.name must match ^[a-zA-Z0-9_-]{1,128}$).
+// One name outside it makes the provider reject the WHOLE request, so a client
+// that forwards this server's catalog to a model loses every turn, not just the
+// one tool. Names are built from admin data (agent and MCP server IDs) and from
+// upstream MCP servers (the MCP spec allows "." and "/"), so they are checked on
+// the way out.
+var validToolName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
 // Server is the MCP protocol server that exposes agents, agent groups and MCP server tools
 type Server struct {
 	registry    *agents.Registry
@@ -90,50 +99,50 @@ func NewServer(registry *agents.Registry, mcpRegistry *mcp.Registry, userService
 		userService: userService,
 		groupRepo:   groupRepo,
 		skillRepo:   skillRepo,
-		sessions:    NewSessionStore(),
 		logger:      logger,
 	}
 }
 
 // HandleMessage processes a JSON-RPC 2.0 message and returns the response.
-// userEmail and userGroups come from the authenticated JWT.
-func (s *Server) HandleMessage(raw []byte, userEmail string, userGroups []string, mcpSessionID string) ([]byte, string, error) {
+// userEmail and userGroups come from the authenticated JWT. Sessions are the
+// HTTP layer's concern (see Handler.HandleMCP).
+func (s *Server) HandleMessage(raw []byte, userEmail string, userGroups []string) ([]byte, error) {
 	var req jsonRPCRequest
 	if err := json.Unmarshal(raw, &req); err != nil {
-		return s.marshalError(nil, errCodeParse, "parse error"), mcpSessionID, nil
+		return s.marshalError(nil, errCodeParse, "parse error"), nil
 	}
 
 	if req.JSONRPC != "2.0" {
-		return s.marshalError(req.ID, errCodeInvalidRequest, "invalid jsonrpc version"), mcpSessionID, nil
+		return s.marshalError(req.ID, errCodeInvalidRequest, "invalid jsonrpc version"), nil
 	}
 
 	switch req.Method {
 	case "initialize":
-		return s.handleInitialize(req)
+		return s.handleInitialize(req), nil
 	case "notifications/initialized":
 		// Client acknowledgement — no response needed
-		return nil, mcpSessionID, nil
+		return nil, nil
 	case "tools/list":
-		return s.handleToolsList(req, userEmail, userGroups)
+		return s.handleToolsList(req, userEmail, userGroups), nil
 	case "tools/call":
 		// Handled by the HTTP handler since it needs access to the proxy
-		return s.marshalError(req.ID, errCodeInternal, "tools/call handled at HTTP layer"), mcpSessionID, nil
+		return s.marshalError(req.ID, errCodeInternal, "tools/call handled at HTTP layer"), nil
 	case "ping":
-		return s.marshalResult(req.ID, map[string]interface{}{}), mcpSessionID, nil
+		return s.marshalResult(req.ID, map[string]interface{}{}), nil
 	default:
-		return s.marshalError(req.ID, errCodeMethodNotFound, fmt.Sprintf("method not found: %s", req.Method)), mcpSessionID, nil
+		return s.marshalError(req.ID, errCodeMethodNotFound, fmt.Sprintf("method not found: %s", req.Method)), nil
 	}
 }
 
-// handleInitialize handles the MCP initialize handshake
-func (s *Server) handleInitialize(req jsonRPCRequest) ([]byte, string, error) {
-	sessionID := s.sessions.Create()
-
+// handleInitialize handles the MCP initialize handshake.
+// listChanged is false: the server never sends notifications/tools/list_changed,
+// so advertising it would promise updates the client never gets.
+func (s *Server) handleInitialize(req jsonRPCRequest) []byte {
 	result := map[string]interface{}{
 		"protocolVersion": ProtocolVersion,
 		"capabilities": map[string]interface{}{
 			"tools": map[string]interface{}{
-				"listChanged": true,
+				"listChanged": false,
 			},
 		},
 		"serverInfo": map[string]interface{}{
@@ -141,13 +150,11 @@ func (s *Server) handleInitialize(req jsonRPCRequest) ([]byte, string, error) {
 			"version": ServerVersion,
 		},
 	}
-
-	s.logger.Info("MCP session initialized", zap.String("mcp_session_id", sessionID))
-	return s.marshalResult(req.ID, result), sessionID, nil
+	return s.marshalResult(req.ID, result)
 }
 
 // handleToolsList returns the list of available tools (agents + MCP servers) for this user
-func (s *Server) handleToolsList(req jsonRPCRequest, userEmail string, userGroups []string) ([]byte, string, error) {
+func (s *Server) handleToolsList(req jsonRPCRequest, userEmail string, userGroups []string) []byte {
 	agentList := s.registry.List()
 
 	var tools []interface{}
@@ -203,10 +210,27 @@ func (s *Server) handleToolsList(req jsonRPCRequest, userEmail string, userGroup
 	tools = append(tools, buildListAgentsTool())
 
 	result := map[string]interface{}{
-		"tools": tools,
+		"tools": s.dropUnnamableTools(tools),
 	}
 
-	return s.marshalResult(req.ID, result), "", nil
+	return s.marshalResult(req.ID, result)
+}
+
+// dropUnnamableTools leaves out each tool whose name breaks validToolName, so one
+// bad agent ID or upstream tool name costs that tool and not the whole catalog.
+func (s *Server) dropUnnamableTools(tools []interface{}) []interface{} {
+	kept := make([]interface{}, 0, len(tools))
+	for _, tool := range tools {
+		def, _ := tool.(map[string]interface{})
+		name, _ := def["name"].(string)
+		if validToolName.MatchString(name) {
+			kept = append(kept, tool)
+			continue
+		}
+		s.logger.Warn("dropping MCP tool whose name LLM providers reject",
+			zap.String("tool", name), zap.String("rule", validToolName.String()))
+	}
+	return kept
 }
 
 // adminRole resolves the caller's effective admin role, or "" when the

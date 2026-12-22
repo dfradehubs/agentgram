@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/dfradehubs/agentgram-api/internal/llm"
 	"github.com/dfradehubs/agentgram-api/internal/models"
@@ -259,8 +260,8 @@ func (m *Moderator) Debate(ctx context.Context, roster []AgentBrief, transcript 
 		// Stop when the caller's deadline expired: each turn's outbound agent
 		// call survives client disconnects but is clamped to the same absolute
 		// deadline, so this check prevents new work after the budget expires.
-		if ctx.Err() != nil {
-			return results, ctx.Err()
+		if err := deadlineErr(ctx); err != nil {
+			return results, err
 		}
 		agentID, done, err := m.NextSpeaker(ctx, roster, transcript)
 		if err != nil {
@@ -311,6 +312,19 @@ func (m *Moderator) Debate(ctx context.Context, roster []AgentBrief, transcript 
 		results = append(results, TurnResult{AgentID: agentID, Text: text})
 	}
 	return results, ErrMaxTurnsReached
+}
+
+// deadlineErr reports a canceled context or an expired deadline. ctx.Err() only
+// turns non-nil once the deadline's timer fires, which lags on a loaded
+// scheduler, while turns check the deadline by the clock.
+func deadlineErr(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
+		return context.DeadlineExceeded
+	}
+	return nil
 }
 
 var handoffMarkers = []string{

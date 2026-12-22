@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dfradehubs/agentgram-api/internal/llm"
 	"github.com/dfradehubs/agentgram-api/internal/models"
@@ -299,5 +300,36 @@ func TestSynthesize(t *testing.T) {
 	}
 	if len(fp.prompts) != 1 || !strings.Contains(fp.prompts[0], "Agent[a]: foo") {
 		t.Errorf("synthesis prompt missing transcript: %v", fp.prompts)
+	}
+}
+
+// lateTimerContext has a deadline in the past whose timer has not fired yet, so
+// Err() is still nil: the window a loaded scheduler leaves after the deadline.
+type lateTimerContext struct {
+	context.Context
+	deadline time.Time
+}
+
+func (c lateTimerContext) Deadline() (time.Time, bool) { return c.deadline, true }
+
+// Regression: a turn that found the deadline expired by the clock failed, but the
+// loop only checked ctx.Err(), so the moderator was asked again, said FINISH and
+// the debate ended as complete instead of timed out.
+func TestDebateStopsOnExpiredDeadlineBeforeTimerFires(t *testing.T) {
+	m, _ := newTestModerator("logs-agent", "kube-agent", "FINISH")
+	ctx := lateTimerContext{Context: context.Background(), deadline: time.Now().Add(-time.Millisecond)}
+
+	var ran []string
+	run := func(_ context.Context, agentID string) (string, error) {
+		ran = append(ran, agentID)
+		return "reply", nil
+	}
+	_, err := m.Debate(ctx, testRoster, "user: hi", run, 6)
+
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Debate error = %v, want context.DeadlineExceeded", err)
+	}
+	if len(ran) != 0 {
+		t.Fatalf("turns ran after the deadline: %v", ran)
 	}
 }

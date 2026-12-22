@@ -30,6 +30,7 @@ import (
 	slackpkg "github.com/dfradehubs/agentgram-api/internal/slack"
 	"github.com/dfradehubs/agentgram-api/internal/store"
 	"github.com/dfradehubs/agentgram-api/internal/webui"
+	"github.com/dfradehubs/agentgram-api/internal/xaa"
 	"go.uber.org/zap"
 )
 
@@ -135,7 +136,7 @@ func SetupRoutes(cfg *config.Config, registry *agents.Registry, sessionStore sto
 	// Declared out here so the admin router can be wired into it below, once built.
 	var mcpServerHandler *mcpserver.Handler
 	if cfg.MCPServer.Enabled {
-		mcpServerHandler = mcpserver.NewHandler(registry, mcpRegistry, sessionStore, adminDeps.UserService, adminDeps.GroupRepo, adminDeps.SkillRepo, oidcClient, cfg, logger, adminDeps.LangfuseTracer, adminDeps.OAuth2Manager, adminDeps.MCPRepo, llmRepo, adminDeps.SettingsService, adminDeps.AuditEventRepo)
+		mcpServerHandler = mcpserver.NewHandler(registry, mcpRegistry, sessionStore, adminDeps.UserService, adminDeps.GroupRepo, adminDeps.SkillRepo, oidcClient, cfg, logger, adminDeps.LangfuseTracer, adminDeps.OAuth2Manager, adminDeps.MCPRepo, llmRepo, adminDeps.SettingsService, adminDeps.AuditEventRepo, adminDeps.RedisClient)
 
 		// Public: OAuth2 Protected Resource Metadata (RFC 9728)
 		// Serve at both root and path-based locations per RFC 9728 Section 3.1:
@@ -155,12 +156,17 @@ func SetupRoutes(cfg *config.Config, registry *agents.Registry, sessionStore sto
 		r.Get("/.well-known/oauth-authorization-server", mcpServerHandler.HandleAuthServerMetadata)
 		r.Get("/.well-known/oauth-authorization-server/*", mcpServerHandler.HandleAuthServerMetadata)
 
-		// Public: Dynamic Client Registration (RFC 7591)
-		// Returns the pre-registered public client (agentgram-mcp) statically
-		// instead of creating new clients in Keycloak. Required for MCP clients
-		// (e.g. Cursor) that insist on DCR even when a client_id is configured.
-		// See Handler.HandleClientRegistration for the security rationale.
-		r.Post("/register", mcpServerHandler.HandleClientRegistration)
+		// XAA: Claude's jwt-bearer grants, handed over by the proxy in front of
+		// Keycloak (see internal/xaa). Do not route it publicly: expose only /mcp
+		// and /.well-known/ from outside, and let only that proxy reach this path.
+		xaaHandler, err := xaa.New(cfg, adminDeps.RedisClient, logger)
+		switch {
+		case err != nil:
+			logger.Error("XAA disabled: invalid configuration", zap.Error(err))
+		case xaaHandler != nil:
+			r.Method(http.MethodPost, "/oauth/xaa/token", xaaHandler)
+			logger.Info("XAA token exchange enabled", zap.String("path", "/oauth/xaa/token"), zap.String("issuer", cfg.MCPServer.XAA.Issuer))
+		}
 
 		// Protected: MCP protocol endpoint
 		r.Route("/mcp", func(r chi.Router) {
@@ -184,7 +190,7 @@ func SetupRoutes(cfg *config.Config, registry *agents.Registry, sessionStore sto
 				r.Use(mcpAuth.Handler)
 			}
 			r.Post("/", mcpServerHandler.HandleMCP)
-			r.Get("/", mcpServerHandler.HandleSSE)
+			r.Get("/", mcpServerHandler.HandleGet)
 			r.Delete("/", mcpServerHandler.HandleSessionTerminate)
 		})
 

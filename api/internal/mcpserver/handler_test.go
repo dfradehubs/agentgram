@@ -59,47 +59,142 @@ func count(xs []string, x string) int {
 	return n
 }
 
-// TestHandleResourceMetadata_AdvertisesSelfAsAuthorizationServer guards the DCR
-// fix: oauth-protected-resource MUST advertise this server's own host as the
-// authorization server, never the Keycloak issuer. Pointing clients at Keycloak
-// makes them perform Dynamic Client Registration against Keycloak's
-// clients-registrations endpoint (Istio RBACs it to 403), breaking auth for
-// MCP clients like Claude Code. Clients must instead discover our AS metadata
-// facade, whose registration_endpoint is our static /register handler.
-func TestHandleResourceMetadata_AdvertisesSelfAsAuthorizationServer(t *testing.T) {
-	const host = "agentgram.example.com"
-	wantResource := "https://" + host
+const (
+	testHost   = "agentgram.example.com"
+	testIssuer = "https://idp.example.com/realms/mcp-servers"
+)
 
-	h := &Handler{}
-	req := httptest.NewRequest(http.MethodGet, "https://"+host+"/.well-known/oauth-protected-resource", nil)
-	req.Host = host
+// testHandler builds a Handler with just enough config for the OAuth metadata
+// endpoints, which never touch the registry, Redis or the database.
+func testHandler(issuer string) *Handler {
+	cfg := &config.Config{}
+	cfg.MCPServer.Issuer = issuer
+	return &Handler{cfg: cfg}
+}
+
+func getResourceMetadata(t *testing.T, h *Handler) (int, map[string]interface{}) {
+	t.Helper()
+
+	req := httptest.NewRequest(http.MethodGet, "https://"+testHost+"/.well-known/oauth-protected-resource", nil)
+	req.Host = testHost
 	rec := httptest.NewRecorder()
 
 	h.HandleResourceMetadata(rec, req)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	var body map[string]interface{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode body: %v (raw: %s)", err, rec.Body.String())
+	}
+	return rec.Code, body
+}
+
+func authServers(t *testing.T, body map[string]interface{}) []string {
+	t.Helper()
+
+	raw, ok := body["authorization_servers"].([]interface{})
+	if !ok {
+		t.Fatalf("authorization_servers missing or not a list: %v", body["authorization_servers"])
+	}
+	out := make([]string, 0, len(raw))
+	for _, v := range raw {
+		out = append(out, v.(string))
+	}
+	return out
+}
+
+// TestHandleResourceMetadata_AdvertisesRealIssuer is the regression for the
+// Codex CLI discovery failure. oauth-protected-resource MUST point at the real
+// authorization server: if it points at this host, clients fetch our RFC 8414
+// document, find an `issuer` from another origin and MUST reject it (RFC 8414
+// §3.3, mix-up defence §6.2) — Codex reports "OAuth authorization server issuer
+// does not match authorization metadata origin" and never opens the browser.
+func TestHandleResourceMetadata_AdvertisesRealIssuer(t *testing.T) {
+	code, body := getResourceMetadata(t, testHandler(testIssuer))
+
+	if code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", code, http.StatusOK)
 	}
 
-	var got struct {
-		Resource             string   `json:"resource"`
-		AuthorizationServers []string `json:"authorization_servers"`
-		ScopesSupported      []string `json:"scopes_supported"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatalf("decode body: %v", err)
+	// The resource identifier stays at the host root: tokens in the wild carry
+	// this audience and would break if it moved.
+	if got, want := body["resource"], "https://"+testHost; got != want {
+		t.Errorf("resource = %q, want %q", got, want)
 	}
 
-	if got.Resource != wantResource {
-		t.Errorf("resource = %q, want %q", got.Resource, wantResource)
+	got := authServers(t, body)
+	if len(got) != 1 || got[0] != testIssuer {
+		t.Errorf("authorization_servers = %v, want [%q] (the real issuer, never self)", got, testIssuer)
 	}
 
-	if len(got.AuthorizationServers) != 1 || got.AuthorizationServers[0] != wantResource {
-		t.Errorf("authorization_servers = %v, want [%q] (must be self, not the Keycloak issuer)",
-			got.AuthorizationServers, wantResource)
-	}
-
-	if len(got.ScopesSupported) == 0 {
+	if scopes, _ := body["scopes_supported"].([]interface{}); len(scopes) == 0 {
 		t.Error("scopes_supported is empty, want the advertised MCP scope set")
+	}
+}
+
+// TestHandleResourceMetadata_FallsBackToSelfWithoutIssuer: with no issuer
+// configured there is nothing else to point at, and an empty list is something
+// no client can act on.
+func TestHandleResourceMetadata_FallsBackToSelfWithoutIssuer(t *testing.T) {
+	code, body := getResourceMetadata(t, testHandler(""))
+
+	if code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", code, http.StatusOK)
+	}
+
+	want := "https://" + testHost
+	if got := authServers(t, body); len(got) != 1 || got[0] != want {
+		t.Errorf("authorization_servers = %v, want [%q] as fallback", got, want)
+	}
+}
+
+// TestHandleAuthServerMetadata_NotFoundForForeignIssuer: we must not publish
+// another origin's issuer under our own well-known URI. The 404 names where the
+// real document lives instead of proxying it.
+func TestHandleAuthServerMetadata_NotFoundForForeignIssuer(t *testing.T) {
+	h := testHandler(testIssuer)
+
+	req := httptest.NewRequest(http.MethodGet, "https://"+testHost+"/.well-known/oauth-authorization-server", nil)
+	req.Host = testHost
+	rec := httptest.NewRecorder()
+
+	h.HandleAuthServerMetadata(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d (serving a foreign issuer here is the mix-up shape)", rec.Code, http.StatusNotFound)
+	}
+
+	var body map[string]interface{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode body: %v (raw: %s)", err, rec.Body.String())
+	}
+
+	want := "https://idp.example.com/.well-known/oauth-authorization-server/realms/mcp-servers"
+	if got := body["authorization_server_metadata"]; got != want {
+		t.Errorf("authorization_server_metadata = %v, want %q", got, want)
+	}
+}
+
+// TestCanonicalAuthServerMetadataURL pins RFC 8414 §3.1 path insertion: the
+// issuer's path goes AFTER the well-known segment, not before it.
+func TestCanonicalAuthServerMetadataURL(t *testing.T) {
+	cases := []struct{ issuer, want string }{
+		{
+			issuer: "https://idp.example.com/realms/mcp-servers",
+			want:   "https://idp.example.com/.well-known/oauth-authorization-server/realms/mcp-servers",
+		},
+		{
+			issuer: "https://idp.example.com",
+			want:   "https://idp.example.com/.well-known/oauth-authorization-server",
+		},
+		{
+			issuer: "://nonsense",
+			want:   "",
+		},
+	}
+
+	for _, c := range cases {
+		if got := canonicalAuthServerMetadataURL(c.issuer); got != c.want {
+			t.Errorf("canonicalAuthServerMetadataURL(%q) = %q, want %q", c.issuer, got, c.want)
+		}
 	}
 }

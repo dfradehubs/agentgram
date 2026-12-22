@@ -51,7 +51,7 @@ layout: hextra-home
   {{< hextra/feature-card
     title="OAuth for MCP clients"
     icon="lock-closed"
-    subtitle="Standard protected-resource metadata pointing at your OIDC provider; Dynamic Client Registration or a pre-registered client id."
+    subtitle="Standard protected-resource metadata pointing at your OIDC provider; CIMD, Dynamic Client Registration or a pre-registered client id, plus Claude Enterprise-Managed Authorization (XAA)."
   >}}
   {{< hextra/feature-card
     title="Protocol-agnostic agents"
@@ -283,7 +283,7 @@ data: {"type":"RUN_FINISHED","threadId":"…","runId":"…"}
 <div class="ag-section-head">
 <span class="ag-eyebrow">Plug it into your tools</span>
 <h2 class="ag-section-title">Your agents as tools, in any MCP client</h2>
-<p class="ag-section-sub">Agentgram ships a standard MCP server with OAuth and Dynamic Client Registration — connect with just the URL.</p>
+<p class="ag-section-sub">Agentgram ships a standard MCP server with OAuth discovery against your IdP — connect with just the URL.</p>
 </div>
 
 {{< tabs >}}
@@ -307,7 +307,7 @@ You get one `ask_<agent-id>` tool per agent you can reach, plus the tools of eve
 }
 ```
 
-On first use the client runs the OAuth flow automatically — discovery, then Dynamic Client Registration or the pre-registered client id you configure.
+On first use the client runs the OAuth flow automatically — discovery, then CIMD, Dynamic Client Registration or the pre-registered client id you configure.
   {{< /tab >}}
 {{< /tabs >}}
 </section>

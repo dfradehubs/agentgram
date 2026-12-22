@@ -64,7 +64,7 @@ A2A or Google ADK) and exposes it both as an MCP tool and as a uniform
 - 🤖 **Agents as MCP tools** — every agent becomes an `ask_<agent>` tool, groups become moderated multi-agent tools, and skills are served as tools too.
 - 🛡️ **RBAC** — per-agent, per-MCP-server, per-group and per-skill access by user or group. Each caller only ever sees what they're allowed to.
 - 🔑 **Per-user credentials to each upstream** — forward the caller's token, pick an API key by user or group with priorities, or run a per-user OAuth 2.1 grant against third-party MCP servers.
-- 🔐 **OAuth for MCP clients** — standard protected-resource metadata pointing at your identity provider (any OIDC: Keycloak, Authentik, Auth0, Zitadel, Google); Dynamic Client Registration or a pre-registered client id.
+- 🔐 **OAuth for MCP clients** — standard protected-resource metadata pointing at your identity provider (any OIDC: Keycloak, Authentik, Auth0, Zitadel, Google); your IdP's Client ID Metadata Documents (CIMD), Dynamic Client Registration or a pre-registered client id, plus Claude Enterprise-Managed Authorization (XAA).
 - 🔌 **Protocol-agnostic agents** — custom REST/SSE, [A2A](docs/AGENT_A2A_CONTRACT.md) (JSON-RPC) and [Google ADK](docs/AGENT_ADK_CONTRACT.md) behind one interface, converted to standard [AG-UI](https://docs.ag-ui.com/) events.
 - 📜 **Audit and observability** — every chat, MCP call and admin change in an audit log; usage, latency and cost dashboards out of the box.
 - 🧰 **Admin, live** — register agents, MCP servers, LLMs and permissions from the UI or through admin MCP tools, without restarts.
@@ -247,16 +247,17 @@ endpoint, and who can reach it (Google Workspace groups or individual users).
 ## Model Context Protocol (MCP)
 
 Agentgram ships a standard MCP server that turns your agents into tools for **any MCP-compatible IDE
-or CLI** — Claude Code, Cursor, and any other client that speaks the spec. It implements the full
-discovery + auth flow defined by the standard — protected resource metadata (RFC 9728), authorization
-server discovery (RFC 8414) and **Dynamic Client Registration (RFC 7591)** — so a conformant client
-connects with just the URL, nothing to configure by hand:
+or CLI** — Claude Code, Cursor, and any other client that speaks the spec. It implements the
+discovery flow defined by the standard — protected resource metadata (RFC 9728) pointing at your
+identity provider's authorization server (RFC 8414) — so a conformant client connects with just the
+URL, registering itself through whatever your IdP offers (Client ID Metadata Documents, Dynamic
+Client Registration, or a pre-registered client id):
 
 ```bash
 claude mcp add --transport http agentgram http://localhost:8080/mcp
 ```
 
-The client runs the OAuth + DCR flow automatically. Then ask away:
+The client runs the OAuth flow automatically. Then ask away:
 
 ```
 Ask logs-agent for the errors in the last 30 minutes of the payment-api service.

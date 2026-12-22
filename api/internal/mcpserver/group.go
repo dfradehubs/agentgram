@@ -96,7 +96,7 @@ func (h *Handler) handleGroupToolCall(w http.ResponseWriter, r *http.Request, re
 	groupSessionKey := "group:" + groupID
 	sessionID := args.SessionID
 	if sessionID == "" && mcpSessionID != "" {
-		if sid, ok := h.server.sessions.GetAgentSession(mcpSessionID, groupSessionKey); ok {
+		if sid, ok := h.server.sessions.GetAgentSession(r.Context(), mcpSessionID, userEmail, groupSessionKey); ok {
 			sessionID = sid
 		}
 	}
@@ -105,9 +105,10 @@ func (h *Handler) handleGroupToolCall(w http.ResponseWriter, r *http.Request, re
 	var lfTrace *lf.Trace
 	if h.langfuseTracer != nil && h.langfuseTracer.Enabled() {
 		lfTrace = h.langfuseTracer.StartTrace(toolCtx, "mcp:group-chat", userEmail, sessionID, map[string]interface{}{
-			"group_id":   groupID,
-			"group_name": group.Name,
-			"source":     "mcp",
+			"group_id":       groupID,
+			"group_name":     group.Name,
+			"source":         "mcp",
+			"mcp_session_id": mcpSessionID,
 		})
 		lfTrace.SetInput(truncateString(args.Question, 1000))
 	}
@@ -185,7 +186,7 @@ func (h *Handler) handleGroupToolCall(w http.ResponseWriter, r *http.Request, re
 
 	// Store the group session mapping for future calls
 	if mcpSessionID != "" && cr.sessionID != "" {
-		h.server.sessions.SetAgentSession(mcpSessionID, groupSessionKey, cr.sessionID)
+		h.server.sessions.SetAgentSession(r.Context(), mcpSessionID, userEmail, groupSessionKey, cr.sessionID)
 	}
 
 	responseText := cr.text

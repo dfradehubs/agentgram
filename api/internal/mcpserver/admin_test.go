@@ -130,7 +130,7 @@ func callAdminTool(t *testing.T, h *Handler, name string, args map[string]interf
 func adminToolNames(t *testing.T, h *Handler, email string, groups []string) []string {
 	t.Helper()
 
-	resp, _, err := h.server.HandleMessage([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`), email, groups, "")
+	resp, err := h.server.HandleMessage([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`), email, groups)
 	if err != nil {
 		t.Fatalf("tools/list: %v", err)
 	}

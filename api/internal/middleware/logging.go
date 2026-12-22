@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
 
@@ -52,7 +53,7 @@ func (l *Logging) Handler(next http.Handler) http.Handler {
 		// Log the request
 		duration := time.Since(start)
 
-		l.logger.Info("request completed",
+		fields := []zap.Field{
 			zap.String("request_id", middleware.GetReqID(r.Context())),
 			zap.String("method", r.Method),
 			zap.String("path", r.URL.Path),
@@ -60,6 +61,12 @@ func (l *Logging) Handler(next http.Handler) http.Handler {
 			zap.Duration("duration", duration),
 			zap.String("remote_addr", r.RemoteAddr),
 			zap.String("user_agent", r.UserAgent()),
-		)
+		}
+		// Ties every request of an MCP client's session together, across replicas.
+		// Only the UUIDs the server issues are logged, not arbitrary client input.
+		if sessionID := r.Header.Get("Mcp-Session-Id"); len(sessionID) == 36 && uuid.Validate(sessionID) == nil {
+			fields = append(fields, zap.String("mcp_session_id", sessionID))
+		}
+		l.logger.Info("request completed", fields...)
 	})
 }

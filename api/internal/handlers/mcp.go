@@ -12,7 +12,6 @@ import (
 	chiMiddleware "github.com/go-chi/chi/v5/middleware"
 
 	"github.com/dfradehubs/agentgram-api/internal/audit"
-	"github.com/dfradehubs/agentgram-api/internal/identity"
 	lf "github.com/dfradehubs/agentgram-api/internal/langfuse"
 	"github.com/dfradehubs/agentgram-api/internal/llmresolver"
 	"github.com/dfradehubs/agentgram-api/internal/mcp"
@@ -20,8 +19,8 @@ import (
 	"github.com/dfradehubs/agentgram-api/internal/middleware"
 	"github.com/dfradehubs/agentgram-api/internal/models"
 	"github.com/dfradehubs/agentgram-api/internal/repository"
-	appsettings "github.com/dfradehubs/agentgram-api/internal/settings"
 	"github.com/dfradehubs/agentgram-api/internal/sessionnamer"
+	appsettings "github.com/dfradehubs/agentgram-api/internal/settings"
 	"github.com/dfradehubs/agentgram-api/internal/store"
 	"go.uber.org/zap"
 )
@@ -117,42 +116,29 @@ func serverToResponse(s *mcp.ServerInfo) MCPServerResponse {
 // credential so the initialize handshake (which runs on a background context,
 // out of reach of the client's context-based injection) also carries them.
 func (h *MCPHandler) resolveExtraHeaders(ctx context.Context, server *mcp.ServerInfo, userEmail string, userGroups []string) (map[string]string, string) {
-	if server.Config.ForwardAuth {
-		authHeader := middleware.GetAuthHeaderFromContext(ctx)
-		if authHeader != "" {
-			return identity.Merge(ctx, map[string]string{"Authorization": authHeader}), ""
-		}
-		return nil, ""
+	headers, consentRequired := mcp.NewUserHeaderResolver(h.oauth2Mgr, h.mcpRepo, h.logger).Resolve(ctx, server, userEmail, userGroups)
+	if consentRequired {
+		return nil, "oauth2_consent_required"
 	}
+	return headers, ""
+}
 
-	// Bearer with per user/group API key rules: resolve the key for this user
-	// and send it on the configured header (Authorization → "Bearer <key>", or
-	// a custom header verbatim).
-	if server.Config.IsBearerPerUser() {
-		name, value := mcp.ResolveBearerHeader(server.Config, userEmail, userGroups)
-		if value == "" {
-			return nil, ""
-		}
-		return identity.Merge(ctx, map[string]string{name: value}), ""
+const errNoServerCredential = "no credential for this MCP server is configured for your user"
+
+// requireUserHeaders resolves the caller's credential for a per-user server and
+// writes the error response itself when there is none, so the shared client
+// (possibly initialized by another user) is never used on the caller's behalf.
+func (h *MCPHandler) requireUserHeaders(w http.ResponseWriter, ctx context.Context, server *mcp.ServerInfo, userEmail string, userGroups []string) (map[string]string, bool) {
+	headers, authErr := h.resolveExtraHeaders(ctx, server, userEmail, userGroups)
+	if authErr != "" {
+		writeJSONError(w, authErr, http.StatusForbidden)
+		return nil, false
 	}
-
-	if server.Config.IsOAuth2() && h.oauth2Mgr != nil && h.mcpRepo != nil {
-		mcpServer, err := h.mcpRepo.Get(ctx, server.Config.ID)
-		if err != nil {
-			h.logger.Warn("failed to get MCP server config for OAuth2", zap.String("id", server.Config.ID), zap.Error(err))
-			return nil, ""
-		}
-		token, err := h.oauth2Mgr.GetToken(ctx, mcpServer, userEmail)
-		if err != nil {
-			h.logger.Warn("MCP OAuth2 token error", zap.String("id", server.Config.ID), zap.Error(err))
-		}
-		if token == nil {
-			return nil, "oauth2_consent_required"
-		}
-		return identity.Merge(ctx, map[string]string{"Authorization": "Bearer " + token.AccessToken}), ""
+	if headers == nil && server.Config.IsPerUser() {
+		writeJSONError(w, errNoServerCredential, http.StatusForbidden)
+		return nil, false
 	}
-
-	return nil, ""
+	return headers, true
 }
 
 // ListServers handles GET /api/mcp/servers
@@ -249,10 +235,9 @@ func (h *MCPHandler) ListTools(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if server.Config.ForwardAuth || server.Config.IsOAuth2() || server.Config.IsBearerPerUser() {
-		extraHeaders, authErr := h.resolveExtraHeaders(r.Context(), server, claims.GetEmail(), claims.GetGroups())
-		if authErr != "" {
-			writeJSONError(w, authErr, http.StatusForbidden)
+	if server.Config.IsPerUser() {
+		extraHeaders, ok := h.requireUserHeaders(w, r.Context(), server, claims.GetEmail(), claims.GetGroups())
+		if !ok {
 			return
 		}
 		if err := h.registry.EnsureInitialized(server, extraHeaders); err != nil {
@@ -293,9 +278,8 @@ func (h *MCPHandler) Reconnect(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Build extra headers for authenticated servers
-	extraHeaders, authErr := h.resolveExtraHeaders(r.Context(), server, claims.GetEmail(), claims.GetGroups())
-	if authErr != "" {
-		writeJSONError(w, authErr, http.StatusForbidden)
+	extraHeaders, ok := h.requireUserHeaders(w, r.Context(), server, claims.GetEmail(), claims.GetGroups())
+	if !ok {
 		return
 	}
 
@@ -338,12 +322,11 @@ func (h *MCPHandler) Chat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Build extra headers for authenticated MCP servers
-	extraHeaders, authErr := h.resolveExtraHeaders(r.Context(), server, userEmail, claims.GetGroups())
-	if authErr != "" {
-		writeJSONError(w, authErr, http.StatusForbidden)
+	extraHeaders, ok := h.requireUserHeaders(w, r.Context(), server, userEmail, claims.GetGroups())
+	if !ok {
 		return
 	}
-	if server.Config.ForwardAuth || server.Config.IsOAuth2() || server.Config.IsBearerPerUser() {
+	if server.Config.IsPerUser() {
 		if err := h.registry.EnsureInitialized(server, extraHeaders); err != nil {
 			h.logger.Error("MCP lazy-init failed",
 				zap.String("server_id", serverID),
@@ -571,7 +554,7 @@ func (h *MCPHandler) ChatMulti(w http.ResponseWriter, r *http.Request) {
 	userEmail := claims.GetEmail()
 
 	// Build extra headers per server (forward_auth or oauth2)
-	var extraHeaders map[string]string
+	headersByServer := make(map[string]map[string]string)
 
 	// Validate access to all servers
 	var servers []*mcp.ServerInfo
@@ -587,15 +570,12 @@ func (h *MCPHandler) ChatMulti(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Lazy-initialize servers that require per-user auth
-		if server.Config.ForwardAuth || server.Config.IsOAuth2() || server.Config.IsBearerPerUser() {
-			headers, authErr := h.resolveExtraHeaders(r.Context(), server, userEmail, claims.GetGroups())
-			if authErr != "" {
-				writeJSONError(w, authErr, http.StatusForbidden)
+		if server.Config.IsPerUser() {
+			headers, ok := h.requireUserHeaders(w, r.Context(), server, userEmail, claims.GetGroups())
+			if !ok {
 				return
 			}
-			if extraHeaders == nil {
-				extraHeaders = headers
-			}
+			headersByServer[sid] = headers
 			if err := h.registry.EnsureInitialized(server, headers); err != nil {
 				h.logger.Error("MCP lazy-init failed",
 					zap.String("server_id", sid),
@@ -667,7 +647,7 @@ func (h *MCPHandler) ChatMulti(w http.ResponseWriter, r *http.Request) {
 		metrics.ActiveStreams.WithLabelValues("mcp", resourceID).Inc()
 	}
 
-	runResult, err := h.orchestrator.ChatMulti(ctx, w, servers, &req, sessionID, h.store, extraHeaders)
+	runResult, err := h.orchestrator.ChatMulti(ctx, w, servers, &req, sessionID, h.store, headersByServer)
 
 	durationMs := int(time.Since(requestStart).Milliseconds())
 	if metrics.IsEnabled() {

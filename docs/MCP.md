@@ -1,24 +1,51 @@
-# Agentgram MCP - Integrate agents into Claude Code
+# Agentgram MCP - Integrate agents into Claude Code, Cursor and Codex
 
 Agentgram exposes an MCP (Model Context Protocol) endpoint that lets you use the deployed agents as tools from Claude Code, Cursor, or any compatible MCP client.
 
-The server implements the full OAuth flow in a standard way: **Protected Resource Metadata (RFC 9728)**, **Authorization Server Metadata (RFC 8414)**, and **Dynamic Client Registration (RFC 7591)**. This means most clients connect **with just the URL**, without configuring `clientId`, scopes, or endpoints: the client discovers the authorization server and registers the client automatically.
+The server implements the OAuth flow in a standard way: **Protected Resource Metadata (RFC 9728)** pointing at the real **Authorization Server (RFC 8414)**, Keycloak. Every client needs the URL `https://agentgram.example.com/mcp`; how it identifies itself to the IdP is described in [Client registration](#client-registration). The per-client instructions below use a pre-registered public client, **`agentgram-mcp`** (`mcp_server.client_id`), which works for every client from any network. The examples assume Keycloak with a realm `mcp-servers` and a client scope `mcp:agentgram` that puts Agentgram's URL in the token audience (`mcp_server.extra_scopes`); adapt names to your IdP.
+
+## Client registration
+
+The MCP specification (2026-07-28) lists three ways for a client to identify itself to the authorization server, and conformant clients try them in this order. Agentgram never registers clients itself: all three happen at your IdP.
+
+| Order | Mechanism | Status here |
+|---|---|---|
+| 1 | **Pre-registered client** | e.g. `agentgram-mcp` (public, PKCE). Recommended: works from anywhere, for every client. |
+| 2 | **Client ID Metadata Document (CIMD)** | The `client_id` is an https URL whose JSON describes the client; the IdP fetches it. Keycloak supports it behind the `cimd` feature; restrict it to an allow-list of client domains (e.g. claude.ai), and Claude and Claude Code connect with no setup at all. |
+| 3 | **Dynamic Client Registration (RFC 7591)** | Deprecated by the spec, kept for older clients. Many deployments restrict the IdP's registration endpoint to trusted networks, in which case it answers `403` to a laptop. |
+
+Members of a Claude organization can also connect without any login at all through **Enterprise-Managed Authorization** (XAA): see [XAA](#xaa-claude-enterprise-managed-authorization).
 
 ## Requirements
 
 - [Claude Code](https://claude.com/claude-code) (CLI) or any compatible MCP client
-- A Google Workspace account with access to Agentgram
+- An account at the identity provider Agentgram is configured with, with access to at least one agent or MCP server
 
 ## Setup
 
 ### Claude Code
 
 ```bash
-# Add the MCP server (OAuth + DCR are resolved automatically)
-claude mcp add --transport http agentgram http://localhost:8080/mcp
+claude mcp add --transport http agentgram https://agentgram.example.com/mcp --client-id agentgram-mcp
 ```
 
-On first use, Claude Code discovers the authorization server, registers the client via DCR, and opens the browser for login. There is no need to pass `clientId` or `authServerMetadataUrl`.
+Then log in:
+
+```bash
+claude mcp login agentgram
+```
+
+(or, inside a session, `/mcp`, select agentgram, **Authenticate**). Claude Code follows the protected-resource metadata to the IdP, opens the browser for the login and requests exactly the scopes the metadata advertises — the authorize URL carries `client_id=agentgram-mcp`, the scopes and `resource=https://agentgram.example.com/`. `--client-id` is what keeps it from attempting Dynamic Client Registration, which fails with `403` wherever the IdP's registration endpoint is network-restricted.
+
+**Already had agentgram configured without `--client-id`?** The stored entry has no client id, so every (re)authentication goes to DCR and fails. Remove and re-add it:
+
+```bash
+claude mcp remove agentgram
+claude mcp add --transport http agentgram https://agentgram.example.com/mcp --client-id agentgram-mcp
+claude mcp login agentgram
+```
+
+Equivalently, add `"oauth": {"clientId": "agentgram-mcp"}` to the `agentgram` entry under `mcpServers` in `~/.claude.json` (or in the project's `.mcp.json`).
 
 **Recommended**: increase the MCP output token limit for long agent responses. Add this to `~/.claude/settings.json`:
 
@@ -55,17 +82,44 @@ In `~/.cursor/mcp.json` (global) or `.cursor/mcp.json` (project):
   "mcpServers": {
     "agentgram": {
       "type": "http",
-      "url": "https://agentgram.example.com/mcp"
+      "url": "https://agentgram.example.com/mcp",
+      "client_id": "agentgram-mcp"
     }
   }
 }
 ```
 
-> Cursor runs Dynamic Client Registration (RFC 7591) against the `registration_endpoint` advertised by the metadata. Agentgram advertises itself as the authorization server (in `oauth-protected-resource`), so the DCR goes to `https://agentgram.example.com/register`, which statically returns the public client `agentgram-mcp` — no need for real DCR in Keycloak or any manual configuration.
+> Without `client_id`, Cursor runs Dynamic Client Registration (RFC 7591) against the `registration_endpoint` advertised by the IdP, which fails if that endpoint is network-restricted. With it, Cursor skips DCR.
 
 ### Cursor automations
 
 Cursor's **automations** (background agents) reuse the same MCP configuration (`~/.cursor/mcp.json` or `.cursor/mcp.json`). Once the `agentgram` block above is added, it is also available to the automations; each one will use the already-authorized OAuth token.
+
+### Codex CLI
+
+Put the server in `~/.codex/config.toml` **with its scopes**, then log in:
+
+```toml
+[mcp_servers.agentgram]
+url = "https://agentgram.example.com/mcp"
+scopes = ["openid", "profile", "email", "groups", "offline_access", "mcp:agentgram"]
+
+[mcp_servers.agentgram.oauth]
+client_id = "agentgram-mcp"
+```
+
+```bash
+codex mcp login agentgram
+```
+
+One browser tab, the IdP login, done. Each setting avoids a different failure:
+
+- **`oauth.client_id`.** Without it Codex tries Dynamic Client Registration against the IdP's `registration_endpoint`, which fails if that endpoint is network-restricted. Name the pre-registered public client instead.
+- **`scopes`.** Without it Codex requests the *union* of the `scopes_supported` advertised by the authorization server and by the protected resource. When the IdP realm is shared by several MCP servers, that union includes scopes (`basic`, other servers' `mcp:*`) the `agentgram-mcp` client may not request, and Keycloak answers `error=invalid_scope`. Codex then **retries with no scopes at all** and reports `Successfully logged in`, but that second token lacks `mcp:agentgram`, the scope that puts `https://agentgram.example.com` in the token's audience, so every tool call is rejected by the agent with `401`. Listing the six scopes is what makes the first attempt succeed and the token usable.
+
+> **Why not `codex mcp add`?** It works, but it starts the OAuth flow immediately and has no `--scopes` flag, so you get two browser tabs: one with `invalid_scope`, one that says "Authentication complete", and a token that cannot call tools. If you used it, finish with `codex mcp login agentgram --scopes openid,profile,email,groups,offline_access,mcp:agentgram`, which replaces the stored token; adding `scopes` to `config.toml` as above makes every future login right without the flag.
+
+Codex listens on `http://127.0.0.1:<random port>/callback`; the Keycloak client accepts any port there. Requires Agentgram **0.15.0 or later**: older releases published authorization-server metadata under their own origin and Codex rejected it (see [Troubleshooting](#oauth-authorization-server-issuer-does-not-match-authorization-metadata-origin)).
 
 ### Generic (any MCP client)
 
@@ -76,18 +130,20 @@ The Agentgram MCP server uses HTTP Streamable transport with OAuth2 PKCE:
 | **URL** | `https://agentgram.example.com/mcp` |
 | **Transport** | HTTP (Streamable) |
 | **OAuth2 Authorization Server (effective)** | `https://keycloak.example.com/realms/mcp-servers` (the `authorize`/`token` endpoints point there) |
-| **Client ID** | `agentgram-mcp` (public, PKCE, no secret) — registered automatically via DCR |
+| **Client ID** | `agentgram-mcp` (public, PKCE, no secret) |
 | **Callback** | `http://localhost:<port>/callback` (dynamic port; the Keycloak client allows a wildcard in `redirectUris`) |
-| **Scopes** | `openid profile email groups offline_access` |
+| **Scopes** | `openid profile email groups offline_access mcp:agentgram` (exactly these; see the Codex note about `scopes_supported` unions) |
 | **Protected Resource Metadata** | `https://agentgram.example.com/.well-known/oauth-protected-resource` |
-| **Authorization Server Metadata** | `https://agentgram.example.com/.well-known/oauth-authorization-server` |
-| **Dynamic Client Registration** | `https://agentgram.example.com/register` (RFC 7591; always returns the `agentgram-mcp` client) |
+| **Authorization Server Metadata** | `https://keycloak.example.com/.well-known/oauth-authorization-server/realms/mcp-servers` (served by the IdP, not by Agentgram) |
+| **Client registration** | Pre-registered `agentgram-mcp`, CIMD or the IdP's DCR; see [Client registration](#client-registration) |
 
-> **The client only needs the `/mcp` URL.** The `oauth-protected-resource` advertises Agentgram as its own authorization server, so discovery (RFC 8414) and DCR (RFC 7591) happen against `agentgram.example.com`. Agentgram acts as a facade: it proxies the real Keycloak endpoints (`realms/mcp-servers`) but overrides the `registration_endpoint` to its `/register` and filters `scopes_supported` down to the ones `agentgram-mcp` accepts. This prevents the client from going directly to Keycloak's `clients-registrations` (blocked by Istio) or requesting unregistered scopes (`invalid_scope`).
+> **The client only needs the `/mcp` URL.** The `oauth-protected-resource` document names the real authorization server (`https://keycloak.example.com/realms/mcp-servers`), and RFC 8414 discovery resolves against the IdP. Agentgram does **not** publish authorization-server metadata under its own domain: doing so means returning a document whose `issuer` belongs to another origin, which RFC 8414 §3.3 requires clients to reject (mix-up / impersonation, §6.2) and which broke strict clients such as Codex CLI.
+>
+> Practical consequence: a client that supports neither a configured `client_id` nor CIMD, and demands DCR, depends on the IdP's registration endpoint being reachable. Agentgram used to answer DCR itself with a canned `/register` (and the `mcp_server.dcr_mode` setting); that facade is gone, because clients only reached it through the non-compliant metadata described above.
 
 ## Authentication
 
-The first time you use the MCP, your client will redirect you to Keycloak to authenticate with your Google Workspace account. The token is stored locally and refreshed automatically.
+The first time you use the MCP, your client will redirect you to the identity provider to log in. The token is stored locally and refreshed automatically.
 
 In Claude Code:
 
@@ -212,6 +268,69 @@ I need to investigate why the search-api service is slow:
 3. Ask logs-agent if there are any related errors or warnings
 ```
 
+## XAA: Claude Enterprise-Managed Authorization
+
+Members of a Claude organization can use the agentgram connector **without logging in**: Claude vouches for the user with a signed assertion (an ID-JAG, [Identity Assertion JWT Authorization Grant](https://datatracker.ietf.org/doc/draft-ietf-oauth-identity-assertion-authz-grant/)) and gets a token silently. Agentgram implements the **Claude-issued** mode, which works with any IdP (the IdP-issued mode needs an IdP that can mint ID-JAGs itself); the only trusted issuer is your Claude organization (`mcp_server.xaa.issuer`). It currently requires Keycloak as the authorization server.
+
+### How it works
+
+```
+Claude ──POST token (jwt-bearer, ID-JAG, private_key_jwt)──▶ proxy in front of Keycloak
+                                                                  │ client_id is Claude's
+                                                                  ▼
+                                                     agentgram /oauth/xaa/token
+   1. Claude's client:  private_key_jwt, keys from its CIMD document (fixed URL)
+   2. The ID-JAG:       trusted issuer only, ES256/RS256, typ oauth-id-jag+jwt,
+                        aud = Keycloak issuer, client_id, exp/iat/nbf (60 s skew),
+                        jti single use (Redis), email in xaa.allowed_email_domains
+   3. The user:         found in Keycloak by email, linked to the IdP `agentgram-xaa`
+   4. The token:        agentgram signs its own assertion for that user and trades
+                        it with Keycloak (JWT authorization grant, client agentgram-xaa,
+                        on the public token endpoint: Keycloak derives the audience
+                        it accepts from the URL the request arrives on)
+                                                                  │
+Claude ◀──────────── Keycloak access token of the user (groups, aud), no refresh token
+```
+
+Keycloak cannot take Claude's assertion directly: its JWT authorization grant only resolves users already linked to the assertion's identity provider, and Claude identifies users by email. The token Claude ends up with is a normal Keycloak token of the user, so groups, permissions and the audience the agents check work as with an interactive login. A request that fails on Agentgram's side (Keycloak or Claude's keys unreachable) answers `temporarily_unavailable` and does not consume the assertions, so Claude can retry them.
+
+`/oauth/xaa/token` should **not** be exposed publicly: route only `/mcp` and `/.well-known/` to the API from outside, and let only the proxy in front of Keycloak reach `/oauth/xaa/token` (e.g. with a network policy).
+
+### Turning it on
+
+1. **Key pair**, as single-line base64 DER (a quoted YAML string would fold a PEM's newlines):
+
+   ```bash
+   openssl ecparam -name prime256v1 -genkey -noout -out xaa.pem
+   openssl pkcs8 -topk8 -nocrypt -in xaa.pem -outform DER | base64 | tr -d '\n'   # signing_key
+   openssl ec -in xaa.pem -pubout -out xaa.pub.pem                                 # for Keycloak
+   ```
+2. **Keycloak**, in the realm of `mcp_server.issuer`:
+   - enable the `cimd` feature (Claude authenticates with its CIMD confidential client);
+   - create an identity provider `agentgram-xaa` of type JWT authorization grant, issuer `https://<server.host>/oauth/xaa`, verifying signatures with `xaa.pub.pem`;
+   - create a confidential client `agentgram-xaa` allowed to use that grant and to request the scope that carries Agentgram's audience (e.g. `mcp:agentgram`); note its secret;
+   - give that client's service account the `view-users` and `manage-users` roles of `realm-management` (agentgram looks users up by email and links them to the identity provider).
+3. **Proxy in front of Keycloak**: forward `POST /realms/<realm>/protocol/openid-connect/token` requests with `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` and Claude's `client_id` (`https://claude.ai/oauth/mcp-oauth-client-metadata/confidential_client`) to Agentgram's `/oauth/xaa/token`; everything else goes to Keycloak as usual.
+4. **Claude**: Organization settings → Connectors → agentgram → Managed authorization → Set up → **Claude-issued**. Copy the **Issuer URL**.
+5. **Agentgram**:
+
+   ```yaml
+   mcp_server:
+     xaa:
+       issuer: "https://identity.anthropic.com/issuers/<id>"   # from step 4
+       allowed_email_domains: ["example.com"]
+       # keycloak_url: "http://keycloak.internal:8080"         # defaults to the origin of mcp_server.issuer
+       client_id: "agentgram-xaa"
+       client_secret: "${ENV:XAA_CLIENT_SECRET}"
+       signing_key: "${ENV:XAA_SIGNING_KEY}"
+   ```
+
+   Restart the API, then **Run test** in Claude.
+
+The API logs `XAA token exchange enabled` at startup, or `XAA disabled: invalid configuration` with the reason. Every exchange logs `xaa: token issued` or `xaa: exchange rejected` with `reason` (for example `untrusted issuer`, `unknown user`, `assertion replayed`). Turning it off is emptying `issuer`: the route disappears and Claude falls back to the interactive login.
+
+`api/internal/xaa/keycloak_e2e_test.go` runs the exchange against a real Keycloak configured as above when `XAA_E2E_KEYCLOAK`, `XAA_E2E_SECRET` and `XAA_E2E_KEY` are set.
+
 ## Architecture
 
 ```
@@ -221,16 +340,45 @@ Claude Code / Cursor / MCP Client
         v
    Agentgram API (/mcp endpoint)
         |
-        | 1. Validates JWT (Keycloak, signature + issuer)
+        | 1. Validates JWT (IdP, signature + issuer)
         | 2. Resolves tool -> agent
         | 3. Verifies the user's permissions
         | 4. Proxies to the agent (A2A / ADK / Custom)
         | 5. Returns the response as an MCP tool result
         v
-   Remote agent (K8s)
+   Remote agent / upstream MCP server
 ```
 
 ## Troubleshooting
+
+### "OAuth authorization server issuer does not match authorization metadata origin"
+
+The server is older than 0.15.0. Those releases answered `/.well-known/oauth-authorization-server` on Agentgram's own origin with Keycloak's `issuer`, which RFC 8414 §3.3 tells clients to reject. Upgrade the server; there is nothing to fix on the client.
+
+### "invalid_scope" redirect from Keycloak before the login page
+
+The client asked for scopes the `agentgram-mcp` client cannot request, usually because it merged the IdP's `scopes_supported` (shared by every MCP server in a shared realm) with Agentgram's. Request exactly `openid profile email groups offline_access mcp:agentgram`; in Codex CLI that is `scopes = [...]` in `config.toml` or `codex mcp login agentgram --scopes …`.
+
+### Logged in, but every tool call fails with 401
+
+The token was issued without `mcp:agentgram`, so it has no `https://agentgram.example.com` audience and the upstream agent rejects it. Codex does this when its first attempt is rejected with `invalid_scope` and it silently retries with no scopes (two browser tabs, then "Successfully logged in"). Log in again requesting the six scopes above; the new token replaces the old one.
+
+### Dynamic client registration fails, or the IdP answers 403 on its registration endpoint
+
+In Claude Code the message is:
+
+```
+Couldn't complete authentication for "agentgram": SDK auth failed: HTTP 403: Invalid OAuth error response:
+SyntaxError: JSON Parse error: Unexpected identifier "RBAC". Raw body: RBAC: access denied
+```
+
+The client had no client id, so it tried to register itself at the IdP's `registration_endpoint`, and that endpoint is restricted (for example, a network policy that only admits trusted networks and the egress ranges of web connectors such as claude.ai). Give the client the public client id instead: `--client-id agentgram-mcp` in Claude Code (see the re-add steps in [Claude Code](#claude-code) if the server was already configured), `"client_id": "agentgram-mcp"` in Cursor's `mcp.json`, `oauth.client_id` in Codex's `config.toml`.
+
+This is the change that 0.15.0 made visible: until then the protected-resource metadata pointed at Agentgram itself, so DCR landed on the `/register` facade and worked without any client id. Since 0.15.0 the metadata names the real authorization server (required by spec-strict clients such as Codex), so discovery reaches Keycloak's own registration endpoint and the client id must be configured.
+
+### XAA: "Run test" fails, or Claude still shows the Connect card
+
+Look for `xaa: exchange rejected` in the API logs; `reason` names the failed check. `untrusted issuer` means `mcp_server.xaa.issuer` does not match the Issuer URL in Claude's setup; `unknown user` means the member's email has no enabled user in the realm (users appear there after their first interactive login, or through your user sync); `keycloak refused the exchange` usually means the identity provider `agentgram-xaa` holds another public key than the one agentgram signs with. No log line at all means the request never reached agentgram: check the proxy rule in front of Keycloak.
 
 ### "needs authentication"
 
@@ -250,4 +398,4 @@ Restart Claude Code or run `/mcp` to reconnect. Tools are discovered during the 
 
 ### Permission error
 
-The visible agents depend on your Google Workspace groups. Contact the SRE team if you need access to a specific agent.
+The visible agents depend on your identity provider groups and the per-agent permissions set in the admin panel. Ask an Agentgram admin if you need access to a specific agent.

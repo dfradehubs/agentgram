@@ -274,6 +274,11 @@ func (h *AdminAgentsHandler) CreateAgent(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	if err := models.ValidateAgentID(req.ID); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusBadRequest)
+		return
+	}
+
 	// Validate endpoint URL against SSRF
 	if err := security.ValidateEndpointURL(req.Endpoint); err != nil {
 		http.Error(w, fmt.Sprintf(`{"error":"invalid endpoint: %s"}`, err.Error()), http.StatusBadRequest)

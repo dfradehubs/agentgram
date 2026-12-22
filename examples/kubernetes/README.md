@@ -53,7 +53,7 @@ Then browse to your Ingress host (e.g. `https://agentgram.example.com`).
 
 ## Routing
 
-`ingress.yaml` sends the MCP/OAuth paths (`/mcp`, `/.well-known/`, `/register`) straight to the API,
+`ingress.yaml` sends the MCP/OAuth paths (`/mcp`, `/.well-known/`) straight to the API,
 and everything else to the web app. The web app proxies `/api/*` and `/auth/*` to the API in-cluster
 via `BACKEND_URL`, so those don't need their own Ingress rules. SSE buffering is disabled on the
 Ingress so streaming responses flush in real time.

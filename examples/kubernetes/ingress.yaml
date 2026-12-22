@@ -1,7 +1,7 @@
 # Ingress for Agentgram (nginx-ingress example).
 #
 # Routing rules:
-#   /mcp, /.well-known/, /register  -> API   (MCP clients hit these directly)
+#   /mcp, /.well-known/             -> API   (MCP clients hit these directly)
 #   everything else (/)             -> Web   (the web app proxies /api and /auth
 #                                              to the API server-side via BACKEND_URL)
 #
@@ -33,13 +33,6 @@ spec:
                   number: 8080
           - path: /.well-known
             pathType: Prefix
-            backend:
-              service:
-                name: agentgram-api
-                port:
-                  number: 8080
-          - path: /register
-            pathType: Exact
             backend:
               service:
                 name: agentgram-api

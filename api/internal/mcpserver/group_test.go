@@ -304,7 +304,7 @@ func TestCallGroupNoAgentApplies(t *testing.T) {
 func TestToolsListIncludesGroups(t *testing.T) {
 	h, _ := newGroupTestHandler(t, http.StatusOK)
 
-	resp, _, err := h.server.HandleMessage([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`), "user@example.com", nil, "")
+	resp, err := h.server.HandleMessage([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`), "user@example.com", nil)
 	if err != nil {
 		t.Fatalf("HandleMessage: %v", err)
 	}
@@ -328,7 +328,7 @@ func TestToolsListGroupAndAgentNamesCannotCollide(t *testing.T) {
 		t.Fatalf("LoadAgents: %v", err)
 	}
 
-	resp, _, err := h.server.HandleMessage([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`), "user@example.com", nil, "")
+	resp, err := h.server.HandleMessage([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`), "user@example.com", nil)
 	if err != nil {
 		t.Fatalf("HandleMessage: %v", err)
 	}

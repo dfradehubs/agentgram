@@ -98,6 +98,12 @@ func (s *ServerInfo) GetStatus() (string, string) {
 	return s.Status, s.StatusError
 }
 
+// IsReady reports whether the client is initialized and its tools are listed.
+func (s *ServerInfo) IsReady() bool {
+	status, _ := s.GetStatus()
+	return status == "connected" && s.Client.IsInitialized()
+}
+
 // GetTools returns the cached tools thread-safely
 func (s *ServerInfo) GetTools() []Tool {
 	s.mu.RLock()
@@ -160,7 +166,7 @@ func connectionKey(cfg MCPServerConfig) string {
 // sharedClient reports whether the server uses one client for every user (its tools can be
 // re-listed in the background); per-user servers need the caller's credentials.
 func sharedClient(cfg MCPServerConfig) bool {
-	return !cfg.ForwardAuth && !cfg.IsOAuth2() && !cfg.IsBearerPerUser()
+	return !cfg.IsPerUser()
 }
 
 // refreshTools re-lists a shared server's tools in the background, keeping the current list if
@@ -366,30 +372,33 @@ func (r *Registry) initializeServerLocked(info *ServerInfo) {
 		zap.Int("tools", len(tools)))
 }
 
-// EnsureInitialized initializes a forward_auth server lazily on first request with user headers
+// EnsureInitialized initializes a per-user server lazily with the caller's headers.
+// A client whose handshake succeeded but whose tool listing failed is only
+// re-listed: without that it would stay initialized and toolless on this replica.
 func (r *Registry) EnsureInitialized(info *ServerInfo, extraHeaders map[string]string) error {
-	if info.Client.IsInitialized() {
+	if info.IsReady() {
 		return nil
 	}
 	info.listMu.Lock()
 	defer info.listMu.Unlock()
-	if info.Client.IsInitialized() { // another request initialized it while we waited
+	if info.IsReady() { // another request initialized it while we waited
 		return nil
 	}
-
-	r.logger.Info("lazy-initializing forward_auth MCP server",
-		zap.String("id", info.Config.ID),
-		zap.String("url", info.Config.URL))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	if err := info.Client.InitializeWithHeaders(ctx, extraHeaders); err != nil {
-		info.mu.Lock()
-		info.Status = "error"
-		info.StatusError = err.Error()
-		info.mu.Unlock()
-		return fmt.Errorf("MCP initialize failed: %w", err)
+	if !info.Client.IsInitialized() {
+		r.logger.Info("lazy-initializing per-user MCP server",
+			zap.String("id", info.Config.ID),
+			zap.String("url", info.Config.URL))
+		if err := info.Client.InitializeWithHeaders(ctx, extraHeaders); err != nil {
+			info.mu.Lock()
+			info.Status = "error"
+			info.StatusError = err.Error()
+			info.mu.Unlock()
+			return fmt.Errorf("MCP initialize failed: %w", err)
+		}
 	}
 
 	tools, err := info.Client.ListToolsWithHeaders(ctx, extraHeaders)
