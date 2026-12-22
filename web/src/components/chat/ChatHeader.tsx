@@ -1,5 +1,6 @@
 "use client";
 
+import { monogram } from "@/lib/utils";
 import React from "react";
 import { useT } from "@/lib/i18n";
 import { getEntityColor } from "@/lib/agent-colors";
@@ -32,6 +33,7 @@ import {
 } from "lucide-react";
 import type { Agent, MCPServer, MultiAgentGroup } from "@/lib/types";
 import type { LLMModel } from "@/contexts/ConfigContext";
+import { SidebarToggle } from "@/components/layout/SidebarToggle";
 
 interface ChatHeaderProps {
   // Mode flags
@@ -172,7 +174,8 @@ export const ChatHeader = React.memo(function ChatHeader({
 
   if (isMultiAgent) {
     return (
-      <div className="flex items-center gap-3 border-b px-6 py-3">
+      <div className="flex h-12 shrink-0 items-center gap-2.5 border-b bg-card px-4">
+        <SidebarToggle />
         <Users className="h-4 w-4 text-muted-foreground" />
         <h2 className="text-sm font-medium">
           {multiAgentGroups.find(g => g.id === activeGroupId)?.name || currentSessionName || t("multiAgent.title")}
@@ -204,7 +207,8 @@ export const ChatHeader = React.memo(function ChatHeader({
 
   if (isMCP) {
     return (
-      <div className="flex items-center gap-3 border-b px-6 py-3">
+      <div className="flex h-12 shrink-0 items-center gap-2.5 border-b bg-card px-4">
+        <SidebarToggle />
         {isMCPMulti ? (
           <>
             <Server className="h-4 w-4 text-muted-foreground" />
@@ -269,29 +273,32 @@ export const ChatHeader = React.memo(function ChatHeader({
 
   // Agent mode header
   return (
-    <div className="flex items-center gap-3 border-b px-6 py-3">
-      <div className="flex items-center gap-2">
-        <Bot className="h-4 w-4 text-muted-foreground" />
-        <h2 className="text-sm font-medium">
-          {currentSessionName || currentAgent!.name}
-        </h2>
+    <div className="flex h-12 shrink-0 items-center gap-2.5 border-b bg-card px-4">
+      <SidebarToggle />
+      <div className="flex min-w-0 items-center gap-2">
+        <span
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[10px] font-bold text-white"
+          style={{ background: `linear-gradient(135deg, ${getAgentColor(currentAgent!.id).avatarFrom}, ${getAgentColor(currentAgent!.id).avatarTo})` }}
+        >
+          {monogram(currentAgent!.name)}
+        </span>
+        <h2 className="truncate text-sm font-semibold">{currentAgent!.name}</h2>
+        {currentSessionName && currentSessionName !== currentAgent!.name && (
+          <>
+            <span className="text-muted-foreground/50">/</span>
+            <span className="truncate text-sm text-muted-foreground">{currentSessionName}</span>
+          </>
+        )}
       </div>
-      <div className="flex items-center gap-1.5">
-        <Badge variant="outline" className="text-xs font-normal">
-          {currentAgent!.protocol.toUpperCase()}
-        </Badge>
-        <Badge variant="outline" className="gap-1 text-xs font-normal">
-          <Circle
-            className={`h-1.5 w-1.5 fill-current ${
-              currentAgent!.status === "healthy"
-                ? "text-emerald-500"
-                : "text-muted-foreground"
-            }`}
-          />
+      <div className="hidden items-center gap-1.5 sm:flex">
+        <span className="pill pill-neutral">{currentAgent!.protocol.toUpperCase()}</span>
+        <span className={`pill ${currentAgent!.status === "healthy" ? "pill-success" : "pill-neutral"}`}>
+          <Circle className="h-1.5 w-1.5 fill-current" />
           {currentAgent!.status === "healthy" ? t("common.online") : currentAgent!.status}
-        </Badge>
+        </span>
       </div>
       {renderExportButtons()}
     </div>
   );
 });
+

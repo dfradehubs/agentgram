@@ -11,13 +11,13 @@ interface MarkdownMessageProps {
 
 const components: Components = {
   h1: ({ children }) => (
-    <h1 className="mb-2 mt-4 text-lg font-bold first:mt-0">{children}</h1>
+    <h1 className="mb-2 mt-4 text-base font-semibold first:mt-0">{children}</h1>
   ),
   h2: ({ children }) => (
-    <h2 className="mb-2 mt-3 text-base font-bold first:mt-0">{children}</h2>
+    <h2 className="mb-2 mt-3 text-[15px] font-semibold first:mt-0">{children}</h2>
   ),
   h3: ({ children }) => (
-    <h3 className="mb-1 mt-2 text-sm font-bold first:mt-0">{children}</h3>
+    <h3 className="mb-1 mt-2 text-sm font-semibold first:mt-0">{children}</h3>
   ),
   p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
   ul: ({ children }) => (
@@ -32,14 +32,14 @@ const components: Components = {
     if (isBlock) {
       return (
         <code
-          className={`block overflow-x-auto rounded bg-black/10 p-2 text-xs dark:bg-white/10 ${className || ""}`}
+          className={`block overflow-x-auto rounded-md border bg-muted/60 p-3 font-mono text-[12px] leading-relaxed ${className || ""}`}
         >
           {children}
         </code>
       );
     }
     return (
-      <code className="rounded bg-black/10 px-1 py-0.5 text-xs dark:bg-white/10">
+      <code className="rounded border bg-muted/60 px-1 py-px font-mono text-[12px]">
         {children}
       </code>
     );
@@ -48,7 +48,7 @@ const components: Components = {
     <pre className="mb-2 overflow-x-auto last:mb-0">{children}</pre>
   ),
   blockquote: ({ children }) => (
-    <blockquote className="mb-2 border-l-2 border-current/20 pl-3 italic last:mb-0">
+    <blockquote className="mb-2 border-l-2 border-primary/40 pl-3 text-muted-foreground last:mb-0">
       {children}
     </blockquote>
   ),
@@ -57,33 +57,33 @@ const components: Components = {
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="underline underline-offset-2 hover:opacity-80"
+      className="font-medium text-primary underline-offset-2 hover:underline"
     >
       {children}
     </a>
   ),
   table: ({ children }) => (
     <div className="mb-2 overflow-x-auto last:mb-0">
-      <table className="min-w-full border-collapse text-xs">{children}</table>
+      <table className="min-w-full">{children}</table>
     </div>
   ),
   th: ({ children }) => (
-    <th className="border border-current/20 px-2 py-1 text-left font-bold">
-      {children}
-    </th>
+    <th>{children}</th>
   ),
   td: ({ children }) => (
-    <td className="border border-current/20 px-2 py-1">{children}</td>
+    <td>{children}</td>
   ),
   hr: () => <hr className="my-2 border-current/20" />,
-  strong: ({ children }) => <strong className="font-bold">{children}</strong>,
+  strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
   em: ({ children }) => <em className="italic">{children}</em>,
 };
 
 export const MarkdownMessage = memo(function MarkdownMessage({ content }: MarkdownMessageProps) {
   return (
-    <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
-      {content}
-    </ReactMarkdown>
+    <div className="chat-prose">
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+        {content}
+      </ReactMarkdown>
+    </div>
   );
 });

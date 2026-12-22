@@ -437,7 +437,7 @@ export const ChatMessages = React.memo(function ChatMessages({
               </span>
               {targetBadges}
             </div>
-            <div className="mt-0.5 rounded-2xl rounded-tl-sm bg-accent px-3 py-2">
+            <div className="mt-0.5 rounded-xl rounded-tl-sm border bg-card px-3.5 py-2">
               <div className="whitespace-pre-wrap text-sm leading-relaxed">{msg.content}</div>
               {msg.attachments && <AttachmentDisplay attachments={msg.attachments} />}
             </div>
@@ -450,7 +450,7 @@ export const ChatMessages = React.memo(function ChatMessages({
       <div key={idx} className="group/block flex justify-end">
         <div className="max-w-[85%]">
           {targetBadges && <div className="mb-0.5">{targetBadges}</div>}
-          <div className="rounded-2xl rounded-tr-sm bg-emerald-600/20 dark:bg-emerald-500/15 px-3 py-2">
+          <div className="rounded-xl rounded-tr-sm bg-primary px-3.5 py-2 text-primary-foreground shadow-sm [&_a]:text-primary-foreground">
             <div className="whitespace-pre-wrap text-sm leading-relaxed">{msg.content}</div>
             {msg.attachments && <AttachmentDisplay attachments={msg.attachments} />}
           </div>
@@ -687,7 +687,7 @@ export const ChatMessages = React.memo(function ChatMessages({
                 }
 
                 nodes.push(
-                  <div key={globalIdx} className="prose-sm text-sm leading-relaxed">
+                  <div key={globalIdx} className="chat-prose prose-sm text-sm leading-relaxed">
                     <MarkdownMessage content={displayContent} />
                     {isLoading && isLastGlobal && (
                       <span className="ml-0.5 inline-block h-4 w-0.5 animate-pulse bg-foreground/60" />
@@ -824,7 +824,7 @@ export const ChatMessages = React.memo(function ChatMessages({
                 const isLastAssistant = isLoading && i === timeline.length - 1 && msg.role === "assistant";
                 return (
                   <div key={i}>
-                    <div className="prose-sm text-sm leading-relaxed">
+                    <div className="chat-prose prose-sm text-sm leading-relaxed">
                       <MarkdownMessage content={msg.content} />
                       {isLastAssistant && (
                         <span className="ml-0.5 inline-block h-4 w-0.5 animate-pulse bg-foreground/60" />
