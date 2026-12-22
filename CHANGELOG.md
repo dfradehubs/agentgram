@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.15.1] - 2026-12-22
+
+### Fixed
+
+- **All-in-one image starts the API again.** `start-allinone.sh` exported `PORT=3000` for Next.js before starting the API, which then tried to bind the same port and exited, so `ghcr.io/dfradehubs/agentgram` served only the UI. Each process now gets its own port (`API_PORT`/`PORT`, default 8080; `WEB_PORT`, default 3000).
+
+---
+
 ## [0.15.0] - 2026-12-22
 
 ### Added
