@@ -1,4 +1,45 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
+import { AGENTS, gotoApp, openNewChat, sendAndWaitForReply } from "./fixtures";
+
+// The dashboard reads chat_events, which the API records for every chat. To
+// have something to show, the suite first chats with the observability agent
+// (success) and the failing agent (error) through the API.
+
+const ME = "anonymous@localhost";
+
+async function chat(request: APIRequestContext, agentId: string, text: string) {
+  const res = await request.post(`/api/agents/${agentId}/chat`, {
+    data: { messages: [{ role: "user", content: text }] },
+  });
+  expect(res.status()).toBe(200);
+  return res.text(); // the whole SSE stream: the run has finished
+}
+
+async function agentRequests(request: APIRequestContext, agentId: string): Promise<number> {
+  const to = new Date(Date.now() + 60_000).toISOString();
+  const from = new Date(Date.now() - 24 * 3600_000).toISOString();
+  const res = await request.get(`/api/admin/metrics/agents/${agentId}?from=${from}&to=${to}`);
+  return res.ok() ? ((await res.json()).total_requests as number) : 0;
+}
+
+const kpi = (page: Page, label: string) =>
+  page.getByTestId("kpi-strip").locator(":scope > div").filter({ has: page.getByText(label, { exact: true }) });
+
+const rangeSelect = (page: Page) => page.getByRole("combobox").filter({ has: page.locator("option[value='90d']") });
+
+// One worker: the tests share the traffic generated once in beforeAll.
+test.describe.configure({ mode: "serial" });
+
+test.beforeAll(async ({ playwright }, testInfo) => {
+  const request = await playwright.request.newContext({ baseURL: testInfo.project.use.baseURL });
+  const stream = await chat(request, AGENTS.observability.id, "Observability seed");
+  expect(stream).toContain("RUN_FINISHED");
+  expect(await chat(request, AGENTS.failing.id, "Observability seed error")).toContain("RUN_ERROR");
+  // chat_events are written asynchronously.
+  await expect.poll(() => agentRequests(request, AGENTS.observability.id), { timeout: 10000 }).toBeGreaterThan(0);
+  await expect.poll(() => agentRequests(request, AGENTS.failing.id), { timeout: 10000 }).toBeGreaterThan(0);
+  await request.dispose();
+});
 
 test.describe("Admin Observability", () => {
   test.beforeEach(async ({ page }) => {
@@ -7,181 +48,122 @@ test.describe("Admin Observability", () => {
   });
 
   test("show global view with cards and range controls", async ({ page }) => {
-    // Range selector should be visible with 3 options
-    await expect(page.getByRole("button", { name: "24h" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "7d" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "30d" })).toBeVisible();
+    // Range selector: 1h … 90d, 24h by default.
+    const range = rangeSelect(page);
+    await expect(range).toHaveValue("24h");
+    await expect(range.locator("option")).toHaveText(["1h", "4h", "12h", "24h", "7d", "30d", "90d"]);
 
-    // Stats cards should render (even if empty/zero)
-    await expect(page.getByText("Total Requests")).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText("Error Rate")).toBeVisible();
-    await expect(page.getByText("P95 latency")).toBeVisible();
-    await expect(page.getByText("Active users")).toBeVisible();
+    for (const label of ["Total Requests", "Error Rate", "P95 latency", "Active users"]) {
+      await expect(kpi(page, label)).toBeVisible({ timeout: 10000 });
+    }
+    await expect(kpi(page, "Total Requests")).not.toContainText(/^Total Requests0$/);
+    await expect(kpi(page, "Active users")).not.toContainText(/^Active users0$/);
   });
 
   test("changing time range updates data", async ({ page }) => {
-    // Wait for initial load
-    await expect(page.getByText("Total Requests")).toBeVisible({ timeout: 10000 });
+    await expect(kpi(page, "Total Requests")).toBeVisible({ timeout: 10000 });
 
-    // Switch to 7d
-    await page.getByRole("button", { name: "7d" }).click();
-    // Should still show stats (might update values)
-    await expect(page.getByText("Total Requests")).toBeVisible();
-
-    // Switch to 30d
-    await page.getByRole("button", { name: "30d" }).click();
-    await expect(page.getByText("Total Requests")).toBeVisible();
+    for (const [value, days] of [["7d", 7], ["30d", 30]] as const) {
+      const refetch = page.waitForRequest((r) => r.url().includes("/api/admin/metrics/overview?"));
+      await rangeSelect(page).selectOption(value);
+      const from = new Date(new URL((await refetch).url()).searchParams.get("from")!);
+      const spanDays = (Date.now() - from.getTime()) / 86_400_000;
+      expect(spanDays).toBeGreaterThan(days - 0.1);
+      expect(spanDays).toBeLessThan(days + 0.1);
+      await expect(kpi(page, "Total Requests")).toBeVisible();
+    }
   });
 
   test("show timeline activity section", async ({ page }) => {
-    await expect(page.getByText("Total Requests")).toBeVisible({ timeout: 10000 });
-    // Timeline section
-    await expect(page.getByText("Activity")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Activity", exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Average latency", exact: true })).toBeVisible();
   });
 
   test("show top resources table", async ({ page }) => {
-    await expect(page.getByText("Total Requests")).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText("Top Resources")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Top Resources" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("link", { name: AGENTS.observability.name })).toBeVisible();
+    await expect(page.getByRole("link", { name: AGENTS.failing.name })).toBeVisible();
   });
 
   test("navigate to agent detail from top resources", async ({ page }) => {
-    await expect(page.getByText("Total Requests")).toBeVisible({ timeout: 10000 });
+    await page.getByRole("link", { name: AGENTS.observability.name }).click();
 
-    // If there are resources in the table, click the first link
-    const resourceLink = page.locator("table a").first();
-    if (await resourceLink.isVisible({ timeout: 3000 }).catch(() => false)) {
-      const href = await resourceLink.getAttribute("href");
-      await resourceLink.click();
-
-      // Should navigate to detail page with back button
-      await expect(page.locator("a[href='/admin/observability']")).toBeVisible({ timeout: 5000 });
-
-      // Should show stats cards
-      await expect(page.getByText("Requests")).toBeVisible();
-    }
+    await expect(page).toHaveURL(new RegExp(`[?&]r=agent:${AGENTS.observability.id}$`));
+    // The resource filter now shows the agent, and the cards are its own.
+    // (trigger and removable chip both carry the name)
+    await expect(page.getByRole("button", { name: AGENTS.observability.name }).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Clear filters" })).toBeVisible();
+    await expect(kpi(page, "Total Requests")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Recent errors" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Users", exact: true })).toBeVisible();
+    await expect(page.getByText(ME).first()).toBeVisible();
   });
 });
 
 test.describe("Admin Observability - Resource detail", () => {
   test("agent detail shows timeline, errors, and users", async ({ page }) => {
-    // First, go to overview and find an agent
-    await page.goto("/admin/observability");
+    await page.goto(`/admin/observability?r=agent:${AGENTS.failing.id}`);
     await expect(page.getByRole("heading", { name: "Observability" })).toBeVisible({ timeout: 10000 });
 
-    // Wait for data to load
-    await expect(page.getByText("Total Requests")).toBeVisible({ timeout: 10000 });
-
-    // Try to navigate to an agent detail
-    const agentLink = page.locator("table a").first();
-    if (await agentLink.isVisible({ timeout: 3000 }).catch(() => false)) {
-      await agentLink.click();
-
-      // Should have back arrow
-      await expect(page.locator("a[href='/admin/observability']")).toBeVisible({ timeout: 5000 });
-
-      // Should have range selector
-      await expect(page.getByRole("button", { name: "24h" })).toBeVisible();
-
-      // Wait for stats to load
-      await expect(page.getByText("Requests")).toBeVisible({ timeout: 10000 });
-
-      // Should show timeline section
-      await expect(page.getByText("Timeline")).toBeVisible();
-
-      // Should show errors and users sections
-      await expect(page.getByText("Recent errors")).toBeVisible();
-      await expect(page.getByText("Users")).toBeVisible();
-    }
+    await expect(page.getByRole("button", { name: AGENTS.failing.name }).first()).toBeVisible({ timeout: 10000 });
+    await expect(rangeSelect(page)).toHaveValue("24h");
+    // Every chat with this agent failed.
+    await expect(kpi(page, "Error Rate")).toContainText("100.0%", { timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Activity", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Recent errors" })).toBeVisible();
+    await expect(page.getByText("No errors in the period")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Users", exact: true })).toBeVisible();
+    await expect(page.getByText(ME).first()).toBeVisible();
   });
 
   test("return to global view from detail", async ({ page }) => {
     await page.goto("/admin/observability");
-    await expect(page.getByText("Total Requests")).toBeVisible({ timeout: 10000 });
+    await page.getByRole("link", { name: AGENTS.observability.name }).click();
+    await expect(page).toHaveURL(/[?&]r=agent:/);
 
-    const resourceLink = page.locator("table a").first();
-    if (await resourceLink.isVisible({ timeout: 3000 }).catch(() => false)) {
-      await resourceLink.click();
-      await expect(page.locator("a[href='/admin/observability']")).toBeVisible({ timeout: 5000 });
+    await page.getByRole("button", { name: "Clear filters" }).click();
 
-      // Click back
-      await page.locator("a[href='/admin/observability']").click();
-
-      // Should be back on overview
-      await expect(page.getByRole("heading", { name: "Observability" })).toBeVisible({ timeout: 5000 });
-    }
+    await expect(page).toHaveURL(/\/admin\/observability$/);
+    await expect(page.getByRole("button", { name: "All resources" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Top Resources" })).toBeVisible();
   });
 });
 
 test.describe("Observability - Chat → metrics flow", () => {
-  test("send chat and verify metrics update", async ({ page }) => {
-    // Step 1: Send a chat message to generate metrics
-    await page.goto("/");
-    await expect(page.getByRole("navigation").getByText("Agents", { exact: true }).first()).toBeVisible({ timeout: 15000 });
+  test("send chat and verify metrics update", async ({ page, request }) => {
+    const before = await agentRequests(request, AGENTS.observability.id);
 
-    const agentItem = page.locator("nav").getByRole("button").first();
-    await agentItem.click();
+    await gotoApp(page);
+    await openNewChat(page, AGENTS.observability.name);
+    await sendAndWaitForReply(page, "Observability test");
 
-    const textarea = page.getByPlaceholder("Type your message...");
-    await expect(textarea).toBeVisible({ timeout: 5000 });
+    await expect.poll(() => agentRequests(request, AGENTS.observability.id), { timeout: 10000 }).toBe(before + 1);
 
-    await textarea.fill("Observability test");
-    await page.getByRole("button", { name: "Send message" }).click();
-
-    // Wait for response to complete
-    await expect(page.locator("div[class*='rounded-xl'][class*='p-4']").last()).toBeVisible({
-      timeout: 15000,
-    });
-
-    // Brief wait for async chat_event insert
-    await page.waitForTimeout(2000);
-
-    // Step 2: Go to observability and check metrics
-    await page.goto("/admin/observability");
-    await expect(page.getByRole("heading", { name: "Observability" })).toBeVisible({ timeout: 10000 });
-
-    // Stats should show at least 1 request
-    await expect(page.getByText("Total Requests")).toBeVisible({ timeout: 10000 });
-
-    // The total requests value should be > 0 (the card after "Total Requests" label)
-    const totalRequestsCard = page.locator("text=Total Requests").locator("..").locator("..");
-    const requestValue = totalRequestsCard.locator(".text-2xl");
-    await expect(requestValue).not.toHaveText("0");
+    // The agent's detail view shows the new count.
+    await page.goto(`/admin/observability?r=agent:${AGENTS.observability.id}`);
+    await expect(kpi(page, "Total Requests")).toContainText(String(before + 1), { timeout: 10000 });
   });
 });
 
 test.describe("Web Metrics Endpoint", () => {
-  test("GET /api/web-metrics devuelve formato Prometheus", async ({ request }) => {
+  test("GET /api/web-metrics returns Prometheus format", async ({ request }) => {
     const response = await request.get("/api/web-metrics");
     expect(response.status()).toBe(200);
-
-    const contentType = response.headers()["content-type"];
-    expect(contentType).toContain("text/plain");
-
-    const body = await response.text();
-    // Should contain our custom metric names
-    expect(body).toContain("agentgram_web");
+    expect(response.headers()["content-type"]).toContain("text/plain");
+    expect(await response.text()).toContain("agentgram_web");
   });
 
   test("POST /api/web-metrics accepts metrics", async ({ request }) => {
     const response = await request.post("/api/web-metrics", {
-      data: {
-        name: "ttfb",
-        labels: { agent_id: "test-agent" },
-        value: 0.5,
-      },
+      data: { name: "ttfb", labels: { agent_id: "test-agent" }, value: 0.5 },
     });
     expect(response.status()).toBe(200);
-    const body = await response.json();
-    expect(body.ok).toBe(true);
+    expect((await response.json()).ok).toBe(true);
   });
 
   test("POST /api/web-metrics rejects unknown metrics", async ({ request }) => {
     const response = await request.post("/api/web-metrics", {
-      data: {
-        name: "unknown_metric",
-        labels: {},
-        value: 1,
-      },
+      data: { name: "unknown_metric", labels: {}, value: 1 },
     });
     expect(response.status()).toBe(400);
   });

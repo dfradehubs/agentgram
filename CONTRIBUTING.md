@@ -22,7 +22,11 @@ cd api && CONFIG_PATH=configs/config.laptop.yaml go run ./cmd/server
 The Playwright suite in `web/e2e` runs against a stack built from source, with
 auth off (every request is the anonymous admin) and a deterministic upstream MCP
 server, `api/test/mock-mcp`, that exposes `search_logs`, `get_pod_logs`,
-`delete_pod` and `restart_deployment` and echoes its arguments:
+`delete_pod` and `restart_deployment` and echoes its arguments, plus a mock
+REST agent, `api/test/mock-agent`, that streams tool calls and an echo reply
+(and fails on `/chat/error`). Playwright's `e2e/seed.setup.ts` registers the
+agents and the LLM model the specs need through the admin API, so the suite is
+self-contained:
 
 ```bash
 docker compose -f docker/e2e/docker-compose.yaml up -d --build --wait
@@ -34,7 +38,8 @@ docker compose -f docker/e2e/docker-compose.yaml down -v
 The web listens on `:3000`, the API on `:8080` and the mock on `:9100`
 (reachable from the API as `http://mock-mcp:9100/mcp`). If those ports are
 taken, set `E2E_WEB_PORT`, `E2E_API_PORT` and `E2E_MOCK_PORT` for compose and
-`E2E_BASE_URL=http://localhost:<E2E_WEB_PORT>` for Playwright.
+`E2E_BASE_URL=http://localhost:<E2E_WEB_PORT>` and
+`E2E_API_URL=http://localhost:<E2E_API_PORT>` for Playwright.
 
 ## Pull requests
 

@@ -1,73 +1,45 @@
 import { test, expect } from "@playwright/test";
+import { AGENTS, gotoApp, openNewChat, sendAndWaitForReply, MOCK_REPLY } from "./fixtures";
 
 test.describe("Basic chat", () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto("/");
-    // Wait for app to load (sidebar agents visible)
-    await expect(page.getByRole("navigation").getByText("Agents", { exact: true }).first()).toBeVisible({ timeout: 15000 });
+    await gotoApp(page);
   });
 
   test("send message and receive streaming response", async ({ page }) => {
-    // Select first agent from sidebar
-    const agentItem = page.locator("nav").getByRole("button").first();
-    await agentItem.click();
+    await openNewChat(page, AGENTS.chat.name);
 
-    // Wait for chat area to show (empty state or input)
-    const textarea = page.getByPlaceholder("Type your message...");
-    await expect(textarea).toBeVisible({ timeout: 5000 });
+    const reply = await sendAndWaitForReply(page, "Hi, how are you?");
 
-    // Type and send message
-    await textarea.fill("Hi, how are you?");
-    await page.getByRole("button", { name: "Send message" }).click();
-
-    // Wait for assistant response (streaming)
-    await expect(page.locator("div[class*='rounded-xl'][class*='p-4']").last()).toBeVisible({
-      timeout: 15000,
-    });
-
-    // Verify user message appears in chat area
-    await expect(page.getByRole("main").getByText("Hi, how are you?")).toBeVisible();
-
-    // Verify assistant response has content
-    const assistantMessages = page.locator("div[class*='rounded-xl'][class*='p-4']");
-    await expect(assistantMessages.last()).not.toBeEmpty();
+    // The user message is shown in the thread...
+    await expect(page.getByTestId("user-message").last()).toContainText("Hi, how are you?");
+    // ...and the mock agent's streamed reply echoes it (the API prefixes the
+    // sender, e.g. "[anonymous]: ").
+    await expect(reply).toContainText(/I received your message: ".*Hi, how are you\?"/);
+    await expect(reply).toContainText(MOCK_REPLY);
   });
 
   test("input clears after sending", async ({ page }) => {
-    const agentItem = page.locator("nav").getByRole("button").first();
-    await agentItem.click();
-
-    const textarea = page.getByPlaceholder("Type your message...");
-    await expect(textarea).toBeVisible();
+    const textarea = await openNewChat(page, AGENTS.chat.name);
 
     await textarea.fill("Test message");
     await page.getByRole("button", { name: "Send message" }).click();
 
-    // Input should be cleared after sending
     await expect(textarea).toHaveValue("");
   });
 
-  test("copy conversation", async ({ page }) => {
-    const agentItem = page.locator("nav").getByRole("button").first();
-    await agentItem.click();
+  test("copy conversation", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await openNewChat(page, AGENTS.chat.name);
+    await sendAndWaitForReply(page, "Test to copy");
 
-    const textarea = page.getByPlaceholder("Type your message...");
-    await expect(textarea).toBeVisible();
+    await page.getByRole("button", { name: "Copy conversation" }).click();
 
-    await textarea.fill("Test to copy");
-    await page.getByRole("button", { name: "Send message" }).click();
-
-    // Wait for response
-    await expect(page.locator("div[class*='rounded-xl'][class*='p-4']").last()).toBeVisible({
-      timeout: 15000,
-    });
-
-    // Click copy conversation button
-    const copyBtn = page.getByRole("button", { name: "Copy conversation" });
-    await expect(copyBtn).toBeVisible();
-    await copyBtn.click();
-
-    // Checkmark should appear briefly
-    await expect(page.locator(".text-emerald-500")).toBeVisible();
+    // The conversation lands on the clipboard: the user message and the reply.
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()), { timeout: 5000 })
+      .toContain("Test to copy");
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toContain(MOCK_REPLY);
   });
 });

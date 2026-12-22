@@ -1,109 +1,81 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
+import { AGENTS, gotoApp, openNewChat, sendAndWaitForReply } from "./fixtures";
+
+// Sessions are shared by every spec (auth is off: one anonymous user), so each
+// test names its conversations uniquely.
+const unique = (label: string) => `${label} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+const sessionRow = (page: Page, name: string) =>
+  page.getByRole("navigation").getByRole("listitem").filter({ hasText: name });
 
 test.describe("Sessions", () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto("/");
-    await expect(page.getByRole("navigation").getByText("Agents", { exact: true }).first()).toBeVisible({ timeout: 15000 });
+    await gotoApp(page);
   });
 
   test("create new session by sending a message", async ({ page }) => {
-    // Select first agent
-    const agentItem = page.locator("nav").getByRole("button").first();
-    await agentItem.click();
+    const name = unique("First session");
+    await openNewChat(page, AGENTS.sessions.name);
+    await sendAndWaitForReply(page, name);
 
-    const textarea = page.getByPlaceholder("Type your message...");
-    await expect(textarea).toBeVisible();
-
-    // Send first message (creates session)
-    await textarea.fill("First session message");
-    await page.getByRole("button", { name: "Send message" }).click();
-
-    // Wait for response
-    await expect(page.locator("div[class*='rounded-xl'][class*='p-4']").last()).toBeVisible({
-      timeout: 15000,
-    });
-
-    // Session should appear in sidebar
-    await expect(page.locator("nav").getByText("First session message").first()).toBeVisible({
-      timeout: 5000,
-    });
+    // The conversation shows up under the agent in the sidebar.
+    await expect(sessionRow(page, name)).toBeVisible({ timeout: 10000 });
   });
 
   test("navigating between sessions keeps messages", async ({ page }) => {
-    // Select first agent
-    const agentItem = page.locator("nav").getByRole("button").first();
-    await agentItem.click();
+    const a = unique("Session A");
+    const b = unique("Session B");
 
-    const textarea = page.getByPlaceholder("Type your message...");
-    await expect(textarea).toBeVisible();
+    await openNewChat(page, AGENTS.sessions.name);
+    await sendAndWaitForReply(page, a);
+    await expect(sessionRow(page, a)).toBeVisible({ timeout: 10000 });
 
-    // Create first session
-    await textarea.fill("Session A message");
-    await page.getByRole("button", { name: "Send message" }).click();
-    await expect(page.locator("div[class*='rounded-xl'][class*='p-4']").last()).toBeVisible({
-      timeout: 15000,
-    });
+    // Second conversation with the same agent.
+    await openNewChat(page, AGENTS.sessions.name);
+    await expect(page.getByRole("main").getByText(a)).toHaveCount(0);
+    await sendAndWaitForReply(page, b);
+    await expect(sessionRow(page, b)).toBeVisible({ timeout: 10000 });
 
-    // Click "New conversation" to create second session for this agent
-    await page.getByText("New conversation").first().click();
+    // Back to the first one: its messages are loaded, the second's are not.
+    await sessionRow(page, a).getByRole("button").first().click();
+    await expect(page.getByRole("main").getByText(a, { exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("main").getByText(b, { exact: true })).toHaveCount(0);
 
-    // Wait for new session to be ready (chat component may remount)
-    await page.waitForTimeout(1000);
-    const sendBtn = page.getByRole("button", { name: "Send message" });
-    await expect(sendBtn).toBeVisible({ timeout: 10000 });
-
-    // Send second message
-    await textarea.fill("Session B message");
-    await sendBtn.click();
-    await expect(page.locator("div[class*='rounded-xl'][class*='p-4']").last()).toBeVisible({
-      timeout: 15000,
-    });
-
-    // Navigate back to first session
-    const firstSession = page.locator("nav").getByText("Session A message").first();
-    if (await firstSession.isVisible()) {
-      await firstSession.click();
-      // First session messages should be visible in the main chat area
-      await expect(page.getByRole("main").getByText("Session A message", { exact: true })).toBeVisible({ timeout: 5000 });
-    }
+    // And forth again.
+    await sessionRow(page, b).getByRole("button").first().click();
+    await expect(page.getByRole("main").getByText(b, { exact: true })).toBeVisible({ timeout: 10000 });
   });
 
   test("delete session", async ({ page }) => {
-    // Use unique session name to avoid conflicts with previous test runs
-    const uniqueName = `Delete-${Date.now()}`;
+    const keep = unique("Keep");
+    const name = unique("Delete");
+    await openNewChat(page, AGENTS.sessions.name);
+    await sendAndWaitForReply(page, keep);
+    await openNewChat(page, AGENTS.sessions.name);
+    await sendAndWaitForReply(page, name);
 
-    // Select first agent
-    const agentItem = page.locator("nav").getByRole("button").first();
-    await agentItem.click();
-
-    const textarea = page.getByPlaceholder("Type your message...");
-    await expect(textarea).toBeVisible();
-
-    // Create a session
-    await textarea.fill(uniqueName);
-    await page.getByRole("button", { name: "Send message" }).click();
-    await expect(page.locator("div[class*='rounded-xl'][class*='p-4']").last()).toBeVisible({
-      timeout: 15000,
-    });
-
-    // Wait for streaming to finish before deleting
-    await page.waitForTimeout(2000);
-
-    // Find the session row container and its options button
-    const sessionRow = page.locator("nav").locator("div.group").filter({ hasText: uniqueName }).first();
-    await sessionRow.hover();
-
-    // Click the options button within this specific session row
-    const optionsBtn = sessionRow.getByRole("button", { name: "Session options" });
-    await expect(optionsBtn).toBeVisible({ timeout: 3000 });
-    await optionsBtn.click();
-
-    // Click delete menu item
+    const row = sessionRow(page, name);
+    await expect(row).toBeVisible({ timeout: 10000 });
+    await row.hover();
+    await row.getByRole("button", { name: "Session options" }).click();
     await page.getByRole("menuitem", { name: "Delete" }).click();
 
-    // Session should be removed from sidebar
-    await expect(page.locator("nav").getByText(uniqueName)).not.toBeVisible({
-      timeout: 10000,
-    });
+    // An undo bar replaces the row for a few seconds, then the session is
+    // deleted server-side.
+    const nav = page.getByRole("navigation");
+    await expect(nav.getByRole("button", { name: "Undo" })).toBeVisible();
+    await expect(nav.getByText(name)).toHaveCount(0);
+    const deleted = await page.waitForResponse(
+      (r) => r.request().method() === "DELETE" && /\/api\/agents\/[^/]+\/sessions\//.test(r.url()),
+      { timeout: 15000 },
+    );
+    expect(deleted.ok()).toBeTruthy();
+    await expect(nav.getByRole("button", { name: "Undo" })).toHaveCount(0);
+
+    // Deleted server-side too: it does not come back after a reload.
+    await gotoApp(page);
+    await page.getByRole("navigation").getByRole("button").filter({ hasText: AGENTS.sessions.name }).first().click();
+    await expect(sessionRow(page, keep)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("navigation").getByText(name)).toHaveCount(0);
   });
 });
