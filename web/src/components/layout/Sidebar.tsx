@@ -3,10 +3,11 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { AgentList } from "../agents/AgentList";
 import { useT } from "@/lib/i18n";
+import { AppSidebar, SectionLabel } from "./AppSidebar";
 
-const MIN_WIDTH = 220;
+const MIN_WIDTH = 232;
 const MAX_WIDTH = 400;
-const DEFAULT_WIDTH = 260;
+const DEFAULT_WIDTH = 256;
 const SWIPE_THRESHOLD = 80;
 
 interface SidebarProps {
@@ -80,17 +81,11 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
     };
   }, [isOpen, onClose]);
 
-  const sidebarContent = (
-    <nav role="navigation" aria-label={t("sidebar.nav")} className="flex min-h-0 flex-1 flex-col">
-      <div className="px-3 py-2">
-        <span id="agents-heading" className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-          {t("agents.title")}
-        </span>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-1" role="region" aria-labelledby="agents-heading">
-        <AgentList />
-      </div>
-    </nav>
+  const agentLists = (
+    <div role="region" aria-labelledby="agents-heading">
+      <SectionLabel id="agents-heading">{t("agents.title")}</SectionLabel>
+      <AgentList />
+    </div>
   );
 
   return (
@@ -110,14 +105,14 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
       {/* Desktop sidebar */}
       {isOpen && (
         <aside
-          className="relative hidden min-h-0 flex-col border-r bg-muted/30 md:flex"
+          className="relative hidden min-h-0 shrink-0 flex-col md:flex"
           style={{ width }}
         >
-          {sidebarContent}
+          <AppSidebar area="chat">{agentLists}</AppSidebar>
           {/* Resize handle */}
           <div
             onMouseDown={handleMouseDown}
-            className="absolute right-0 top-0 z-10 h-full w-1 cursor-col-resize hover:bg-primary/20 active:bg-primary/30"
+            className="absolute right-0 top-0 z-10 h-full w-1 cursor-col-resize hover:bg-primary/40 active:bg-primary/60"
           />
         </aside>
       )}
@@ -125,11 +120,12 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
       {/* Mobile sidebar */}
       <aside
         ref={mobileAsideRef}
-        className={`fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r bg-background shadow-xl transition-transform duration-200 ease-out md:hidden ${
+        aria-hidden={!isOpen}
+        className={`fixed inset-y-0 left-0 z-50 flex w-72 flex-col shadow-xl transition-transform duration-200 ease-out md:hidden ${
           isOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        {sidebarContent}
+        <AppSidebar area="chat" hideCollapse>{agentLists}</AppSidebar>
       </aside>
     </>
   );
