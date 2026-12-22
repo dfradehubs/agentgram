@@ -382,6 +382,9 @@ export function Chat() {
   }, [chatSessionId]);
   useEffect(() => {
     if (!chatSessionId || isLoading || isChatReconnecting || isMCP) return;
+    // The run failed in front of the user: the error banner offers Retry, so
+    // there is nothing to recover (and re-sending on our own would be wrong).
+    if (error) return;
     if (!agentIdForRecovery) return;
     if (recoveryRef.current.sessionId === chatSessionId) return; // already handled
     // Read `messages` directly (it's a dependency) so this re-evaluates once the
@@ -433,7 +436,7 @@ export function Chat() {
       startPolling();
     })();
     // No cleanup here — cancellation is handled by the [chatSessionId] effect.
-  }, [chatSessionId, messages, isLoading, isChatReconnecting, isMCP, agentIdForRecovery, replaceMessages, retry, reconnectToRun]);
+  }, [chatSessionId, messages, isLoading, isChatReconnecting, isMCP, error, agentIdForRecovery, replaceMessages, retry, reconnectToRun]);
 
   // Focus input on agent/session change
   useEffect(() => {
