@@ -35,6 +35,14 @@ type AdminToolsetRequest struct {
 }
 
 // ListToolsets handles GET /api/admin/toolsets
+//
+// @Summary List toolsets
+// @Description Every toolset: a named slice of the MCP catalog served at /mcp/t/{id}.
+// @Tags admin-toolsets
+// @Produce json
+// @Success 200 {object} map[string][]models.Toolset
+// @Security BearerAuth
+// @Router /api/admin/toolsets [get]
 func (h *AdminToolsetsHandler) ListToolsets(w http.ResponseWriter, r *http.Request) {
 	toolsets, err := h.repo.List(r.Context())
 	if err != nil {
@@ -49,6 +57,15 @@ func (h *AdminToolsetsHandler) ListToolsets(w http.ResponseWriter, r *http.Reque
 }
 
 // GetToolset handles GET /api/admin/toolsets/{id}
+//
+// @Summary Get a toolset
+// @Tags admin-toolsets
+// @Produce json
+// @Param id path string true "Toolset ID"
+// @Success 200 {object} models.Toolset
+// @Failure 404 {object} map[string]string
+// @Security BearerAuth
+// @Router /api/admin/toolsets/{id} [get]
 func (h *AdminToolsetsHandler) GetToolset(w http.ResponseWriter, r *http.Request) {
 	t, err := h.repo.Get(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
@@ -59,6 +76,17 @@ func (h *AdminToolsetsHandler) GetToolset(w http.ResponseWriter, r *http.Request
 }
 
 // CreateToolset handles POST /api/admin/toolsets
+//
+// @Summary Create a toolset
+// @Description tools are glob patterns over published tool names (e.g. mcp_kubernetes__get_*, ask_logs-agent, skill__*). Role editor.
+// @Tags admin-toolsets
+// @Accept json
+// @Produce json
+// @Param body body AdminToolsetRequest true "Toolset"
+// @Success 201 {object} models.Toolset
+// @Failure 400 {object} map[string]string
+// @Security BearerAuth
+// @Router /api/admin/toolsets [post]
 func (h *AdminToolsetsHandler) CreateToolset(w http.ResponseWriter, r *http.Request) {
 	var req AdminToolsetRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -80,6 +108,18 @@ func (h *AdminToolsetsHandler) CreateToolset(w http.ResponseWriter, r *http.Requ
 }
 
 // UpdateToolset handles PUT /api/admin/toolsets/{id}
+//
+// @Summary Replace a toolset
+// @Tags admin-toolsets
+// @Accept json
+// @Produce json
+// @Param id path string true "Toolset ID"
+// @Param body body AdminToolsetRequest true "Toolset"
+// @Success 200 {object} models.Toolset
+// @Failure 400 {object} map[string]string
+// @Failure 404 {object} map[string]string
+// @Security BearerAuth
+// @Router /api/admin/toolsets/{id} [put]
 func (h *AdminToolsetsHandler) UpdateToolset(w http.ResponseWriter, r *http.Request) {
 	var req AdminToolsetRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -105,6 +145,15 @@ func (h *AdminToolsetsHandler) UpdateToolset(w http.ResponseWriter, r *http.Requ
 }
 
 // DeleteToolset handles DELETE /api/admin/toolsets/{id}
+//
+// @Summary Delete a toolset
+// @Description Role admin. Clients connected to /mcp/t/{id} stop working.
+// @Tags admin-toolsets
+// @Param id path string true "Toolset ID"
+// @Success 204
+// @Failure 404 {object} map[string]string
+// @Security BearerAuth
+// @Router /api/admin/toolsets/{id} [delete]
 func (h *AdminToolsetsHandler) DeleteToolset(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if err := h.repo.Delete(r.Context(), id); err != nil {

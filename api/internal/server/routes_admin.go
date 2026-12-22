@@ -66,6 +66,7 @@ func buildAdminRouter(
 		r.Post("/mcp", adminMCPHandler.CreateMCPServer)
 		r.Get("/mcp/{id}", adminMCPHandler.GetMCPServer)
 		r.Put("/mcp/{id}", adminMCPHandler.UpdateMCPServer)
+		r.Post("/mcp/{id}/tool-policy/evaluate", adminMCPHandler.EvaluateToolPolicy)
 
 		if adminSkillsHandler != nil {
 			r.Get("/skills", adminSkillsHandler.ListSkills)

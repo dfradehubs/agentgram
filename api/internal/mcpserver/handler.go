@@ -88,8 +88,13 @@ func (h *Handler) lookupToolset(w http.ResponseWriter, r *http.Request) (*models
 		return nil, false
 	}
 	toolset, err := h.toolsetRepo.Get(r.Context(), id)
-	if err != nil || toolset == nil {
+	switch {
+	case errors.Is(err, repository.ErrNotFound) || (err == nil && toolset == nil):
 		h.writeJSON(w, http.StatusNotFound, h.server.MarshalError(nil, errCodeInvalidRequest, "toolset not found"))
+		return nil, false
+	case err != nil:
+		h.logger.Error("toolset lookup failed", zap.String("toolset", id), zap.Error(err))
+		h.writeJSON(w, http.StatusInternalServerError, h.server.MarshalError(nil, errCodeInternal, "toolset lookup failed"))
 		return nil, false
 	}
 	return toolset, true
@@ -1002,9 +1007,18 @@ func (h *Handler) handleMCPToolCall(w http.ResponseWriter, r *http.Request, req 
 		return
 	}
 
+	// Parse arguments into map
+	var args map[string]interface{}
+	if len(arguments) > 0 {
+		if err := json.Unmarshal(arguments, &args); err != nil {
+			h.writeJSON(w, http.StatusOK, h.server.MarshalError(req.ID, errCodeInvalidParams, "invalid arguments"))
+			return
+		}
+	}
+
 	// The server's tool policy: a tool hidden from tools/list must not be
-	// callable by name either.
-	if decision := server.ToolAccess(toolName, userEmail, userGroups); !decision.Allowed {
+	// callable by name either, and argument constraints apply to the call.
+	if decision := server.ToolAccess(toolName, args, userEmail, userGroups); !decision.Allowed {
 		h.logger.Warn("MCP tool call denied by tool policy",
 			zap.String("server_id", serverID),
 			zap.String("tool", toolName),
@@ -1018,17 +1032,12 @@ func (h *Handler) handleMCPToolCall(w http.ResponseWriter, r *http.Request, req 
 			ToolCalls: []models.AuditToolCall{{Name: toolName, Arguments: string(arguments)}},
 			Status:    models.AuditStatusDenied, ErrorType: models.AuditErrorToolPolicy, ErrorMsg: decision.Reason,
 		})
-		h.writeJSON(w, http.StatusOK, h.server.MarshalToolResult(req.ID, "Access denied to this tool", true))
-		return
-	}
-
-	// Parse arguments into map
-	var args map[string]interface{}
-	if len(arguments) > 0 {
-		if err := json.Unmarshal(arguments, &args); err != nil {
-			h.writeJSON(w, http.StatusOK, h.server.MarshalError(req.ID, errCodeInvalidParams, "invalid arguments"))
-			return
+		text := "Access denied to this tool"
+		if msg := decision.CallerReason(); msg != "" {
+			text += ": " + msg
 		}
+		h.writeJSON(w, http.StatusOK, h.server.MarshalToolResult(req.ID, text, true))
+		return
 	}
 
 	extraHeaders, consentRequired := h.userHeaders.Resolve(r.Context(), server, userEmail, userGroups)

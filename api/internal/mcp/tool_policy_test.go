@@ -42,7 +42,7 @@ func TestVisibleToolsAppliesPolicy(t *testing.T) {
 	}
 	// A tool the upstream no longer lists is judged without annotations, so a
 	// read-only caller cannot reach it by name.
-	if s.ToolAccess("drop_namespace", "v@example.com", []string{"viewers"}).Allowed {
+	if s.ToolAccess("drop_namespace", nil, "v@example.com", []string{"viewers"}).Allowed {
 		t.Fatal("unknown tool must not pass a read-only caller")
 	}
 }
@@ -52,13 +52,13 @@ func TestVisibleToolsAppliesPolicy(t *testing.T) {
 func TestCallerGuardRefusesAndReports(t *testing.T) {
 	s := policyServer()
 	var reported []string
-	caller := Caller{Email: "dev@example.com", OnDenied: func(server *ServerInfo, tool, reason string) {
+	caller := Caller{Email: "dev@example.com", OnDenied: func(server *ServerInfo, tool string, _ map[string]interface{}, reason string) {
 		reported = append(reported, server.Config.ID+"/"+tool+": "+reason)
 	}}
-	if caller.guard(s, "delete_pod") {
+	if _, ok := caller.guard(s, "delete_pod", nil); ok {
 		t.Fatal("delete_pod must be refused for dev")
 	}
-	if !caller.guard(s, "list_pods") {
+	if _, ok := caller.guard(s, "list_pods", nil); !ok {
 		t.Fatal("list_pods must pass")
 	}
 	if len(reported) != 1 || reported[0][:15] != "kube/delete_pod" {

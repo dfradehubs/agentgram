@@ -1,0 +1,79 @@
+# End-to-end test stack, built from source.
+#
+#   docker compose -f docker/e2e/docker-compose.yaml up -d --build --wait
+#   cd web && E2E_EXTERNAL=1 npx playwright test
+#
+# Host ports default to 3000 (web), 8080 (API) and 9100 (mock-mcp); override
+# with E2E_WEB_PORT / E2E_API_PORT / E2E_MOCK_PORT, and point Playwright at
+# the web with E2E_BASE_URL=http://localhost:<E2E_WEB_PORT>.
+#   docker compose -f docker/e2e/docker-compose.yaml down -v
+#
+# Auth is off: every request is the anonymous admin. mock-mcp is a
+# deterministic upstream MCP server (search_logs, get_pod_logs, delete_pod,
+# restart_deployment) reachable from the API at http://mock-mcp:9100/mcp.
+
+name: agentgram-e2e
+
+services:
+  api:
+    build: ../../api
+    environment:
+      PORT: "8080"
+      SERVER_HOST: localhost:8080
+      LOG_LEVEL: info
+      REDIS_ADDR: redis:6379
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: agentgram
+      POSTGRES_PASSWORD: agentgram
+      POSTGRES_DB: agentgram
+      POSTGRES_SSLMODE: disable
+    ports:
+      - "${E2E_API_PORT:-8080}:8080"
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      mock-mcp:
+        condition: service_started
+
+  web:
+    build: ../../web
+    environment:
+      BACKEND_URL: http://api:8080
+    # The image's healthcheck probes localhost, which resolves to ::1 while
+    # Next.js listens on 0.0.0.0; probe IPv4 explicitly.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    ports:
+      - "${E2E_WEB_PORT:-3000}:3000"
+    depends_on:
+      - api
+
+  mock-mcp:
+    build: ../../api/test/mock-mcp
+    ports:
+      - "${E2E_MOCK_PORT:-9100}:9100"
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: agentgram
+      POSTGRES_PASSWORD: agentgram
+      POSTGRES_DB: agentgram
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentgram"]
+      interval: 2s
+      timeout: 3s
+      retries: 15

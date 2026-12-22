@@ -12,11 +12,14 @@ export default defineConfig({
   use: {
     baseURL: isStaging
       ? process.env.STAGING_URL || "https://agentgram.example.com"
-      : "http://localhost:3000",
+      : process.env.E2E_BASE_URL || "http://localhost:3000",
     trace: "on-first-retry",
-    ...(isStaging && {
-      extraHTTPHeaders: { env: "fp-staging" },
-    }),
+    // Extra headers for a remote environment, as JSON: e.g.
+    // STAGING_HEADERS='{"x-env":"staging"}'
+    ...(isStaging &&
+      process.env.STAGING_HEADERS && {
+        extraHTTPHeaders: JSON.parse(process.env.STAGING_HEADERS) as Record<string, string>,
+      }),
   },
   projects: [
     {
@@ -32,7 +35,10 @@ export default defineConfig({
       dependencies: ["setup"],
     },
   ],
-  ...(!isStaging && {
+  // E2E_EXTERNAL=1: the app already runs (docker/e2e/docker-compose.yaml), so
+  // Playwright must not start a dev server.
+  ...(!isStaging &&
+    !process.env.E2E_EXTERNAL && {
     webServer: {
       command: "npm run dev",
       url: "http://localhost:3000",

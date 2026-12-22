@@ -103,8 +103,8 @@ per agent via `agentId`. Also exposed via MCP as the `group__<groupId>` tool.
 
 ### Admin tools over MCP
 
-Besides the agent/group/skill tools, `/mcp` exposes 14 `admin_*` tools: agent and
-MCP-server CRUD (role `editor`), plus delete, audit log, observability and global
+Besides the agent/group/skill tools, `/mcp` exposes 20 `admin_*` tools: agent, MCP-server and
+toolset CRUD plus tool-policy evaluation (role `editor`), plus delete, audit log, observability and global
 settings (role `admin`). They are replayed in-process against the existing
 `/api/admin` router, so validation, role gating, registry reload and auditing are
 shared with the web admin. Credentials are redacted on this surface, write tools

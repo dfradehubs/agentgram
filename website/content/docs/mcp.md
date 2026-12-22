@@ -83,6 +83,9 @@ require leaving your editor. Ordinary users see none of these.
 | `admin_query_audit` | admin | Query the audit log |
 | `admin_metrics` | admin | Query observability metrics (per instance, user, agent or MCP server) |
 | `admin_get_settings`, `admin_update_settings` | admin | Read and change the runtime settings |
+| `admin_evaluate_tool_policy` | editor | Test a tool policy against a sample call |
+| `admin_list_toolsets`, `admin_get_toolset`, `admin_create_toolset`, `admin_update_toolset` | editor | Manage toolsets |
+| `admin_delete_toolset` | admin | Delete a toolset |
 
 These tools replay their request against the same `/api/admin` endpoints the admin panel uses, so
 validation, permissions and side effects behave identically. Three things make them safe to expose:
@@ -107,6 +110,12 @@ policy**, edited in the admin panel:
   (or that an admin override marks as read-only). Tools without annotations count as not read-only.
 - **Annotation overrides** that correct what the upstream server declares, and are re-published to
   your MCP client.
+- **Argument conditions and CEL**: a rule can look at the call's arguments — e.g. members of
+  `team-x` may call `search_logs` only when `index` matches `^logs-team-x(-.*)?$`. Conditions
+  (`equals`, `in`, `prefix`, `regex`, `exists` and their negations, on any dot path into the
+  arguments) or a [CEL](https://cel.dev) expression over `args`, `tool`, `server` and `user`; an
+  allow rule with them means "allow only if", and the rule's message is what the caller sees.
+  Test a policy before saving it from the form or with `admin_evaluate_tool_policy`.
 
 The policy applies to `tools/list` and to every call — over MCP and in the web chat — and each denial
 lands in the audit log.

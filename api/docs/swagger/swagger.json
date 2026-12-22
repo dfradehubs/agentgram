@@ -298,6 +298,70 @@
                 }
             }
         },
+        "/api/admin/mcp/{id}/tool-policy/evaluate": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Decides whether a caller (email + groups) may call a tool of the server with the given arguments, under the stored tool policy or the unsaved one in the body. Nothing is sent upstream.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin-mcp"
+                ],
+                "summary": "Test an MCP server tool policy",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "MCP server ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Call to evaluate",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handlers.ToolPolicyEvaluateRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handlers.ToolPolicyEvaluateResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/api/admin/settings": {
             "get": {
                 "security": [
@@ -366,6 +430,221 @@
                         "description": "Bad Request",
                         "schema": {
                             "$ref": "#/definitions/github_com_dfradehubs_agentgram-api_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/admin/toolsets": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Every toolset: a named slice of the MCP catalog served at /mcp/t/{id}.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin-toolsets"
+                ],
+                "summary": "List toolsets",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/definitions/github_com_dfradehubs_agentgram-api_internal_models.Toolset"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "tools are glob patterns over published tool names (e.g. mcp_kubernetes__get_*, ask_logs-agent, skill__*). Role editor.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin-toolsets"
+                ],
+                "summary": "Create a toolset",
+                "parameters": [
+                    {
+                        "description": "Toolset",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handlers.AdminToolsetRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_dfradehubs_agentgram-api_internal_models.Toolset"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/admin/toolsets/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin-toolsets"
+                ],
+                "summary": "Get a toolset",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Toolset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_dfradehubs_agentgram-api_internal_models.Toolset"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin-toolsets"
+                ],
+                "summary": "Replace a toolset",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Toolset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Toolset",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handlers.AdminToolsetRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_dfradehubs_agentgram-api_internal_models.Toolset"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Role admin. Clients connected to /mcp/t/{id} stop working.",
+                "tags": [
+                    "admin-toolsets"
+                ],
+                "summary": "Delete a toolset",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Toolset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
                         }
                     }
                 }
@@ -1453,6 +1732,93 @@
                 }
             }
         },
+        "github_com_dfradehubs_agentgram-api_internal_models.MCPToolCondition": {
+            "type": "object",
+            "properties": {
+                "op": {
+                    "type": "string"
+                },
+                "param": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "string"
+                },
+                "values": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "github_com_dfradehubs_agentgram-api_internal_models.MCPToolPolicy": {
+            "type": "object",
+            "properties": {
+                "annotation_overrides": {
+                    "description": "AnnotationOverrides maps an upstream tool name (exact, not a pattern) to\n\"read_only\" or \"destructive\".",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "read_only_groups": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "read_only_users": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_dfradehubs_agentgram-api_internal_models.MCPToolRule"
+                    }
+                }
+            }
+        },
+        "github_com_dfradehubs_agentgram-api_internal_models.MCPToolRule": {
+            "type": "object",
+            "properties": {
+                "cel": {
+                    "description": "CEL is a boolean expression over args, tool, server and user\n({email, groups}), e.g. `args.index.startsWith('logs-team-x')`.",
+                    "type": "string"
+                },
+                "conditions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_dfradehubs_agentgram-api_internal_models.MCPToolCondition"
+                    }
+                },
+                "effect": {
+                    "type": "string"
+                },
+                "groups": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "message": {
+                    "description": "Message is returned to the caller when the rule denies a call.",
+                    "type": "string"
+                },
+                "pattern": {
+                    "type": "string"
+                },
+                "users": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "github_com_dfradehubs_agentgram-api_internal_models.PollingConfig": {
             "type": "object",
             "properties": {
@@ -1604,6 +1970,32 @@
                 "response": {
                     "type": "object",
                     "additionalProperties": true
+                }
+            }
+        },
+        "github_com_dfradehubs_agentgram-api_internal_models.Toolset": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "tools": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "updated_at": {
+                    "type": "string"
                 }
             }
         },
@@ -1798,6 +2190,26 @@
                 }
             }
         },
+        "internal_handlers.AdminToolsetRequest": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "tools": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "internal_handlers.FeatureFlags": {
             "type": "object",
             "properties": {
@@ -1834,6 +2246,52 @@
                 },
                 "provider": {
                     "type": "string"
+                }
+            }
+        },
+        "internal_handlers.ToolPolicyEvaluateRequest": {
+            "type": "object",
+            "properties": {
+                "arguments": {
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "email": {
+                    "type": "string"
+                },
+                "groups": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "tool": {
+                    "type": "string"
+                },
+                "tool_policy": {
+                    "description": "ToolPolicy, when set, is evaluated instead of the stored one, so the\nadmin can test a policy before saving it.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_dfradehubs_agentgram-api_internal_models.MCPToolPolicy"
+                        }
+                    ]
+                }
+            }
+        },
+        "internal_handlers.ToolPolicyEvaluateResponse": {
+            "type": "object",
+            "properties": {
+                "allowed": {
+                    "type": "boolean"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "rule": {
+                    "type": "integer"
                 }
             }
         },

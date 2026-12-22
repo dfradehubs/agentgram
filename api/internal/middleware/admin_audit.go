@@ -51,7 +51,7 @@ func NewAdminAudit(repo repository.AuditEventRepository, settingsService *settin
 // Handler returns the HTTP middleware.
 func (a *AdminAudit) Handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if a.repo == nil || !isMutation(r.Method) {
+		if a.repo == nil || !isMutation(r.Method) || isDryRun(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -116,6 +116,12 @@ func (a *AdminAudit) record(r *http.Request, reqBody []byte, rec *auditResponseR
 		maxChars = a.settings.Int(settings.KeyAuditMaxContentChars)
 	}
 	audit.RecordEvent(a.repo, ev, maxChars, a.logger)
+}
+
+// isDryRun marks POST endpoints that compute an answer without changing
+// anything (e.g. testing a tool policy), so they are not audited as changes.
+func isDryRun(path string) bool {
+	return strings.HasSuffix(strings.TrimRight(path, "/"), "/evaluate")
 }
 
 func isMutation(method string) bool {
