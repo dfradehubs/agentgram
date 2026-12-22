@@ -4,13 +4,17 @@ import { useEffect, useState, useCallback } from "react";
 import type { AdminSkill } from "@/lib/types";
 import { getAdminSkills, deleteAdminSkill, createAdminSkill, updateAdminSkill } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { PageHeader, EmptyPanel } from "@/components/admin/PageHeader";
+import { BookOpen as BookOpenIcon } from "lucide-react";
+import { useT } from "@/lib/i18n";
 import { SkillForm } from "@/components/admin/SkillForm";
-import { Plus, Pencil, Trash2, ArrowLeft } from "lucide-react";
+import { Plus, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { AdminTableSkeleton } from "@/components/admin/AdminTableSkeleton";
 import { useUser } from "@/hooks/useUser";
 
 export default function AdminSkillsPage() {
+  const t = useT();
   const [skills, setSkills] = useState<AdminSkill[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingSkill, setEditingSkill] = useState<AdminSkill | null>(null);
@@ -63,16 +67,10 @@ export default function AdminSkillsPage() {
   if (creatingSkill || editingSkill) {
     return (
       <div>
-        <button
-          onClick={() => { setEditingSkill(null); setCreatingSkill(false); }}
-          className="mb-4 flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to skills
-        </button>
-        <h1 className="mb-6 text-2xl font-bold">
-          {editingSkill ? `Edit: ${editingSkill.name}` : "New skill"}
-        </h1>
+        <PageHeader
+          back={{ label: "Back to skills", onClick: () => { setEditingSkill(null); setCreatingSkill(false); } }}
+          title={editingSkill ? `Edit: ${editingSkill.name}` : "New skill"}
+        />
         <SkillForm
           skill={editingSkill || undefined}
           onSave={handleSave}
@@ -84,13 +82,18 @@ export default function AdminSkillsPage() {
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Skills</h1>
-        <Button onClick={() => setCreatingSkill(true)} size="sm">
-          <Plus className="mr-1 h-4 w-4" />
-          New skill
-        </Button>
-      </div>
+      <PageHeader
+        title="Skills"
+        description={t("admin.skills.description")}
+        actions={
+          <>
+            <Button onClick={() => setCreatingSkill(true)} size="sm">
+            <Plus className="mr-1 h-4 w-4" />
+            New skill
+            </Button>
+          </>
+        }
+      />
 
       {loading ? (
         <AdminTableSkeleton columns={4} rows={3} />
@@ -121,7 +124,7 @@ export default function AdminSkillsPage() {
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>
                       {isAdmin && (
-                        <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => handleDelete(skill.id)}>
+                        <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" onClick={() => handleDelete(skill.id)}>
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       )}
@@ -132,7 +135,7 @@ export default function AdminSkillsPage() {
             </tbody>
           </table>
           {skills.length === 0 && (
-            <div className="px-4 py-8 text-center text-muted-foreground">No skills configured</div>
+            <EmptyPanel icon={BookOpenIcon} title="No skills configured" action={<Button size="sm" variant="outline" onClick={() => setCreatingSkill(true)}><Plus className="mr-1 h-4 w-4" />New skill</Button>} />
           )}
         </div>
       )}

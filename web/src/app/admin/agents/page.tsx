@@ -7,9 +7,12 @@ import {
   getAdminGroups, createAdminGroup, updateAdminGroup, deleteAdminGroup, updateAdminGroupPermissions,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { PageHeader, EmptyPanel } from "@/components/admin/PageHeader";
+import { Bot as BotIcon, UsersRound as UsersRoundIcon } from "lucide-react";
+import { useT } from "@/lib/i18n";
 import { AgentForm } from "@/components/admin/AgentForm";
 import { GroupForm } from "@/components/admin/GroupForm";
-import { Plus, Pencil, Trash2, ArrowLeft, Eye } from "lucide-react";
+import { Plus, Pencil, Trash2, Eye } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { toast } from "sonner";
@@ -19,6 +22,7 @@ import { useUser } from "@/hooks/useUser";
 // Agents and Groups share this page; the active section is derived from the
 // route (/admin/agents vs /admin/groups) so each has its own nav entry.
 export default function AdminAgentsPage() {
+  const t = useT();
   const pathname = usePathname();
   const tab: "agents" | "groups" = pathname.includes("/groups") ? "groups" : "agents";
   const { isAdmin } = useUser();
@@ -134,16 +138,10 @@ export default function AdminAgentsPage() {
   if (creatingAgent || editingAgent) {
     return (
       <div>
-        <button
-          onClick={() => { setEditingAgent(null); setCreatingAgent(false); }}
-          className="mb-4 flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to agents
-        </button>
-        <h1 className="mb-6 text-2xl font-bold">
-          {editingAgent ? `Edit: ${editingAgent.name}` : "New agent"}
-        </h1>
+        <PageHeader
+          back={{ label: "Back to agents", onClick: () => { setEditingAgent(null); setCreatingAgent(false); } }}
+          title={editingAgent ? `Edit: ${editingAgent.name}` : "New agent"}
+        />
         <AgentForm
           agent={editingAgent || undefined}
           onSave={handleSaveAgent}
@@ -157,16 +155,10 @@ export default function AdminAgentsPage() {
   if (creatingGroup || editingGroup) {
     return (
       <div>
-        <button
-          onClick={() => { setEditingGroup(null); setCreatingGroup(false); }}
-          className="mb-4 flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to groups
-        </button>
-        <h1 className="mb-6 text-2xl font-bold">
-          {editingGroup ? `Edit: ${editingGroup.name}` : "New group"}
-        </h1>
+        <PageHeader
+          back={{ label: "Back to groups", onClick: () => { setEditingGroup(null); setCreatingGroup(false); } }}
+          title={editingGroup ? `Edit: ${editingGroup.name}` : "New group"}
+        />
         <GroupForm
           group={editingGroup || undefined}
           onSave={handleSaveGroup}
@@ -183,13 +175,18 @@ export default function AdminAgentsPage() {
     <div>
       {tab === "agents" && (
         <>
-          <div className="mb-6 flex items-center justify-between">
-            <h1 className="text-2xl font-bold">Agents</h1>
-            <Button onClick={() => setCreatingAgent(true)} size="sm">
-              <Plus className="mr-1 h-4 w-4" />
-              New agent
-            </Button>
-          </div>
+          <PageHeader
+            title="Agents"
+            description={t("admin.agents.description")}
+            actions={
+              <>
+                <Button onClick={() => setCreatingAgent(true)} size="sm">
+                <Plus className="mr-1 h-4 w-4" />
+                New agent
+                </Button>
+              </>
+            }
+          />
 
           {loadingAgents ? (
             <AdminTableSkeleton columns={6} rows={4} />
@@ -210,16 +207,17 @@ export default function AdminAgentsPage() {
                   {agents.map((agent) => (
                     <tr key={agent.id} className="hover:bg-muted/30">
                       <td className="px-4 py-3 font-mono text-xs">{agent.id}</td>
-                      <td className="px-4 py-3">{agent.name}</td>
+                      <td className="px-4 py-3 font-medium">{agent.name}</td>
                       <td className="px-4 py-3">
-                        <span className="rounded bg-muted px-2 py-0.5 text-xs">{agent.protocol}</span>
+                        <span className="pill pill-neutral uppercase">{agent.protocol}</span>
                       </td>
                       <td className="px-4 py-3">
-                        <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs ${
-                          agent.status === "healthy" ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" :
-                          agent.status === "unhealthy" ? "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400" :
-                          "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400"
+                        <span className={`pill ${
+                          agent.status === "healthy" ? "pill-success" :
+                          agent.status === "unhealthy" ? "pill-danger" :
+                          "pill-neutral"
                         }`}>
+                          <span className="h-1.5 w-1.5 rounded-full bg-current" />
                           {agent.status}
                         </span>
                       </td>
@@ -237,7 +235,7 @@ export default function AdminAgentsPage() {
                             <Pencil className="h-3.5 w-3.5" />
                           </Button>
                           {isAdmin && (
-                            <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => handleDeleteAgent(agent.id)}>
+                            <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" onClick={() => handleDeleteAgent(agent.id)}>
                               <Trash2 className="h-3.5 w-3.5" />
                             </Button>
                           )}
@@ -248,7 +246,7 @@ export default function AdminAgentsPage() {
                 </tbody>
               </table>
               {agents.length === 0 && (
-                <div className="px-4 py-8 text-center text-muted-foreground">No agents configured</div>
+                <EmptyPanel icon={BotIcon} title="No agents configured" action={<Button size="sm" variant="outline" onClick={() => setCreatingAgent(true)}><Plus className="mr-1 h-4 w-4" />New agent</Button>} />
               )}
             </div>
           )}
@@ -257,13 +255,18 @@ export default function AdminAgentsPage() {
 
       {tab === "groups" && (
         <>
-          <div className="mb-6 flex items-center justify-between">
-            <h1 className="text-2xl font-bold">Groups</h1>
-            <Button onClick={() => setCreatingGroup(true)} size="sm">
-              <Plus className="mr-1 h-4 w-4" />
-              New group
-            </Button>
-          </div>
+          <PageHeader
+            title="Groups"
+            description={t("admin.groups.description")}
+            actions={
+              <>
+                <Button onClick={() => setCreatingGroup(true)} size="sm">
+                <Plus className="mr-1 h-4 w-4" />
+                New group
+                </Button>
+              </>
+            }
+          />
 
           {loadingGroups ? (
             <AdminTableSkeleton columns={6} rows={4} />
@@ -307,7 +310,7 @@ export default function AdminAgentsPage() {
                           <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingGroup(group)}>
                             <Pencil className="h-3.5 w-3.5" />
                           </Button>
-                          <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => handleDeleteGroup(group.id)}>
+                          <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" onClick={() => handleDeleteGroup(group.id)}>
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
                         </div>
@@ -317,7 +320,7 @@ export default function AdminAgentsPage() {
                 </tbody>
               </table>
               {groups.length === 0 && (
-                <div className="px-4 py-8 text-center text-muted-foreground">No groups configured</div>
+                <EmptyPanel icon={UsersRoundIcon} title="No groups configured" action={<Button size="sm" variant="outline" onClick={() => setCreatingGroup(true)}><Plus className="mr-1 h-4 w-4" />New group</Button>} />
               )}
             </div>
           )}

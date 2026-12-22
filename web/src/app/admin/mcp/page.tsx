@@ -5,7 +5,11 @@ import type { AdminMCPServer, MCPOAuth2ScopeMapping } from "@/lib/types";
 import { getAdminMCPServers, deleteAdminMCPServer, createAdminMCPServer, updateAdminMCPServer, getMCPScopeMappings, upsertMCPScopeMapping, deleteMCPScopeMapping } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { MCPForm } from "@/components/admin/MCPForm";
-import { Plus, Pencil, Trash2, ArrowLeft, Eye } from "lucide-react";
+import { Plus, Pencil, Trash2, Activity, Server } from "lucide-react";
+import { PageHeader, Panel, EmptyPanel, SearchInput } from "@/components/admin/PageHeader";
+import { summarizePolicy } from "@/lib/tool-policy";
+import { useT } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { toast } from "sonner";
 import { AdminTableSkeleton } from "@/components/admin/AdminTableSkeleton";
@@ -17,11 +21,20 @@ export default function AdminMCPPage() {
   const [editingServer, setEditingServer] = useState<AdminMCPServer | null>(null);
   const [creatingServer, setCreatingServer] = useState(false);
   const { isAdmin } = useUser();
+  const t = useT();
+  const [query, setQuery] = useState("");
 
   const fetchServers = useCallback(async () => {
     try {
       const data = await getAdminMCPServers();
       setServers(data.sort((a, b) => a.name.localeCompare(b.name)));
+      // Deep link from the policies page: /admin/mcp?edit=<id>
+      const editId = new URLSearchParams(window.location.search).get("edit");
+      if (editId) {
+        const target = data.find((s) => s.id === editId);
+        if (target) setEditingServer(target);
+        window.history.replaceState(null, "", window.location.pathname);
+      }
     } catch {
       toast.error("Error loading MCP servers");
     } finally {
@@ -61,23 +74,20 @@ export default function AdminMCPPage() {
     }
   };
 
+  const close = () => { setEditingServer(null); setCreatingServer(false); };
+
   if (creatingServer || editingServer) {
     return (
       <div>
-        <button
-          onClick={() => { setEditingServer(null); setCreatingServer(false); }}
-          className="mb-4 flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to MCP servers
-        </button>
-        <h1 className="mb-6 text-2xl font-bold">
-          {editingServer ? `Edit: ${editingServer.name}` : "New MCP server"}
-        </h1>
+        <PageHeader
+          back={{ label: "Back to MCP servers", onClick: close }}
+          title={editingServer ? `Edit: ${editingServer.name}` : "New MCP server"}
+          description={t("admin.mcp.formDescription")}
+        />
         <MCPForm
           server={editingServer || undefined}
           onSave={handleSave}
-          onCancel={() => { setEditingServer(null); setCreatingServer(false); }}
+          onCancel={close}
         />
         {editingServer && editingServer.auth_type === "oauth2" && (
           <ScopeMappingSection serverId={editingServer.id} />
@@ -86,71 +96,126 @@ export default function AdminMCPPage() {
     );
   }
 
+  const q = query.trim().toLowerCase();
+  const visible = q
+    ? servers.filter((s) => [s.id, s.name, s.url, s.description].some((v) => v?.toLowerCase().includes(q)))
+    : servers;
+
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-2xl font-bold">MCP Servers</h1>
-        <Button onClick={() => setCreatingServer(true)} size="sm">
-          <Plus className="mr-1 h-4 w-4" />
-          New server
-        </Button>
-      </div>
+      <PageHeader
+        title="MCP Servers"
+        description={t("admin.mcp.description")}
+        actions={
+          <>
+            <SearchInput value={query} onChange={setQuery} placeholder={t("admin.mcp.search")} />
+            <Button onClick={() => setCreatingServer(true)} size="sm">
+              <Plus className="mr-1 h-4 w-4" />
+              New server
+            </Button>
+          </>
+        }
+      />
 
       {loading ? (
-        <AdminTableSkeleton columns={5} rows={3} />
+        <AdminTableSkeleton columns={6} rows={3} />
+      ) : servers.length === 0 ? (
+        <Panel>
+          <EmptyPanel
+            icon={Server}
+            title={t("admin.mcp.emptyTitle")}
+            description={t("admin.mcp.emptyDescription")}
+            action={
+              <Button onClick={() => setCreatingServer(true)} size="sm">
+                <Plus className="mr-1 h-4 w-4" />
+                New server
+              </Button>
+            }
+          />
+        </Panel>
       ) : (
-        <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/50">
+        <Panel className="overflow-x-auto">
+          <table className="console-table">
+            <thead>
               <tr>
-                <th className="px-4 py-3 text-left font-medium">ID</th>
-                <th className="px-4 py-3 text-left font-medium">Name</th>
-                <th className="px-4 py-3 text-left font-medium">Transport</th>
-                <th className="px-4 py-3 text-left font-medium">URL</th>
-                <th className="px-4 py-3 text-left font-medium">Permissions</th>
-                <th className="px-4 py-3 text-right font-medium">Actions</th>
+                <th>{t("admin.col.server")}</th>
+                <th>Transport</th>
+                <th>{t("admin.col.auth")}</th>
+                <th>{t("admin.col.access")}</th>
+                <th>{t("admin.col.toolPolicy")}</th>
+                <th className="text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y">
-              {servers.map((server) => (
-                <tr key={server.id} className="hover:bg-muted/30">
-                  <td className="px-4 py-3 font-mono text-xs">{server.id}</td>
-                  <td className="px-4 py-3">{server.name}</td>
-                  <td className="px-4 py-3">
-                    <span className="rounded bg-muted px-2 py-0.5 text-xs">{server.transport}</span>
-                  </td>
-                  <td className="max-w-xs truncate px-4 py-3 text-xs text-muted-foreground">{server.url}</td>
-                  <td className="px-4 py-3 text-xs text-muted-foreground">
-                    {server.allowed_users?.includes("*") ? "All" : `${(server.allowed_users?.length || 0)} users, ${(server.allowed_groups?.length || 0)} groups`}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="flex items-center justify-end gap-1">
-                      <Link href={`/admin/observability?r=mcp:${server.id}`}>
-                        <Button variant="ghost" size="icon" className="h-7 w-7" title="View metrics">
-                          <Eye className="h-3.5 w-3.5" />
-                        </Button>
-                      </Link>
-                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingServer(server)}>
-                        <Pencil className="h-3.5 w-3.5" />
-                      </Button>
-                      {isAdmin && (
-                        <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => handleDelete(server.id)}>
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+            <tbody>
+              {visible.map((server) => {
+                const policy = summarizePolicy(server.tool_policy);
+                const everyone = server.allowed_users?.includes("*");
+                return (
+                  <tr key={server.id}>
+                    <td className="max-w-[340px]">
+                      <button type="button" onClick={() => setEditingServer(server)} className="block max-w-full text-left">
+                        <span className="block truncate font-medium hover:text-primary">{server.name}</span>
+                        <span className="block truncate font-mono text-[11.5px] text-muted-foreground">{server.id} · {server.url}</span>
+                      </button>
+                    </td>
+                    <td><span className="pill pill-neutral uppercase">{server.transport}</span></td>
+                    <td><span className={cn("pill", server.auth_type && server.auth_type !== "none" ? "pill-info" : "pill-neutral")}>{authLabel(server.auth_type)}</span></td>
+                    <td className="text-[12.5px] text-muted-foreground">
+                      {everyone ? (
+                        <span className="pill pill-success">{t("admin.access.everyone")}</span>
+                      ) : (
+                        t("admin.access.counts", { users: server.allowed_users?.length || 0, groups: server.allowed_groups?.length || 0 })
                       )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td>
+                      {policy.rules === 0 && policy.readOnlySubjects === 0 ? (
+                        <span className="text-[12.5px] text-muted-foreground">—</span>
+                      ) : (
+                        <div className="flex flex-wrap gap-1">
+                          {policy.rules > 0 && <span className="pill pill-neutral">{t("policy.summary.rules", { n: policy.rules })}</span>}
+                          {policy.constrained > 0 && <span className="pill pill-info">{t("policy.summary.constrained", { n: policy.constrained })}</span>}
+                          {policy.readOnlySubjects > 0 && <span className="pill pill-warning">{t("policy.readOnlyTag")}</span>}
+                        </div>
+                      )}
+                    </td>
+                    <td className="text-right">
+                      <div className="flex items-center justify-end gap-0.5">
+                        <Button asChild variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" title="View metrics">
+                          <Link href={`/admin/observability?r=mcp:${server.id}`} aria-label="View metrics">
+                            <Activity className="h-3.5 w-3.5" />
+                          </Link>
+                        </Button>
+                        <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => setEditingServer(server)} aria-label={`Edit ${server.name}`}>
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                        {isAdmin && (
+                          <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" onClick={() => handleDelete(server.id)} aria-label={`Delete ${server.name}`}>
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
-          {servers.length === 0 && (
-            <div className="px-4 py-8 text-center text-muted-foreground">No MCP servers configured</div>
+          {visible.length === 0 && (
+            <p className="px-4 py-8 text-center text-[13px] text-muted-foreground">{t("admin.noMatches")}</p>
           )}
-        </div>
+        </Panel>
       )}
     </div>
   );
+}
+
+function authLabel(type?: string): string {
+  switch (type) {
+    case "forward": return "Forward JWT";
+    case "oauth2": return "OAuth 2.1";
+    case "bearer": return "Bearer";
+    default: return "None";
+  }
 }
 
 function ScopeMappingSection({ serverId }: { serverId: string }) {
@@ -195,9 +260,9 @@ function ScopeMappingSection({ serverId }: { serverId: string }) {
   };
 
   return (
-    <div className="mt-8 max-w-2xl">
-      <h2 className="mb-3 text-lg font-semibold">Scope Mappings by Group</h2>
-      <p className="mb-4 text-sm text-muted-foreground">
+    <div className="form-section mt-4 max-w-4xl">
+      <h3 className="form-section-title">Scope Mappings by Group</h3>
+      <p className="text-[13px] text-muted-foreground">
         Assign additional OAuth2 scopes based on the user&apos;s group. The base scopes (configured above) always apply.
       </p>
 

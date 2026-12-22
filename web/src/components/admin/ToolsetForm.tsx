@@ -28,7 +28,9 @@ export function ToolsetForm({ toolset, onSave, onCancel }: ToolsetFormProps) {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="max-w-2xl space-y-4">
+    <form onSubmit={handleSubmit} className="max-w-3xl space-y-4">
+      <section className="form-section">
+      <h3 className="form-section-title">General</h3>
       <div className="grid grid-cols-2 gap-4">
         <div>
           <label className="mb-1 block text-sm font-medium">ID</label>
@@ -43,7 +45,7 @@ export function ToolsetForm({ toolset, onSave, onCancel }: ToolsetFormProps) {
             required
           />
           <p className="mt-1 text-xs text-muted-foreground">
-            Served at <code>/mcp/t/{form.id || "<id>"}</code>
+            Served at <code className="rounded bg-muted px-1 font-mono">/mcp/t/{form.id || "<id>"}</code>
           </p>
         </div>
         <div>
@@ -66,7 +68,10 @@ export function ToolsetForm({ toolset, onSave, onCancel }: ToolsetFormProps) {
           rows={2}
         />
       </div>
+      </section>
 
+      <section className="form-section">
+      <h3 className="form-section-title">Tools</h3>
       <TagInput
         label="Tools"
         values={form.tools}
@@ -77,6 +82,7 @@ export function ToolsetForm({ toolset, onSave, onCancel }: ToolsetFormProps) {
         A toolset only narrows the catalog: callers still see just the tools their permissions and
         tool policies allow.
       </p>
+      </section>
 
       <div className="flex gap-2 pt-4">
         <Button type="submit" disabled={form.tools.length === 0}>

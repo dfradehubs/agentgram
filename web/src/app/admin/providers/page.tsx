@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { AdminLLMProvider } from "@/lib/types";
 import { createAdminLLMProvider, deleteAdminLLMProvider, getAdminLLMProviders, updateAdminLLMProvider } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { PageHeader, EmptyPanel } from "@/components/admin/PageHeader";
+import { KeyRound as KeyRoundIcon } from "lucide-react";
 import { ProviderForm } from "@/components/admin/ProviderForm";
 import { AdminTableSkeleton } from "@/components/admin/AdminTableSkeleton";
 
@@ -38,18 +40,12 @@ export default function AdminProvidersPage() {
   };
 
   if (creating || editing) return <div>
-    <button onClick={() => { setCreating(false); setEditing(null); }} className="mb-4 flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-      <ArrowLeft className="h-4 w-4" /> Back to providers
-    </button>
-    <h1 className="mb-6 text-2xl font-bold">{editing ? `Edit: ${editing.name}` : "New provider"}</h1>
+    <PageHeader back={{ label: "Back to providers", onClick: () => { setCreating(false); setEditing(null); } }} title={editing ? `Edit: ${editing.name}` : "New provider"} />
     <ProviderForm provider={editing || undefined} onSave={save} onCancel={() => { setCreating(false); setEditing(null); }} />
   </div>;
 
   return <div>
-    <div className="mb-6 flex items-center justify-between">
-      <div><h1 className="text-2xl font-bold">Providers</h1><p className="mt-1 text-sm text-muted-foreground">Share credentials across multiple LLM models.</p></div>
-      <Button onClick={() => setCreating(true)} size="sm"><Plus className="mr-1 h-4 w-4" />New provider</Button>
-    </div>
+    <PageHeader title="Providers" description="Share credentials across multiple LLM models." actions={<Button onClick={() => setCreating(true)} size="sm"><Plus className="mr-1 h-4 w-4" />New provider</Button>} />
     {loading ? <AdminTableSkeleton columns={5} rows={3} /> : <div className="overflow-x-auto rounded-lg border">
       <table className="w-full text-sm"><thead className="bg-muted/50"><tr>
         <th className="px-4 py-3 text-left font-medium">Name</th><th className="px-4 py-3 text-left font-medium">Type</th>
@@ -62,7 +58,7 @@ export default function AdminProvidersPage() {
         <td className="px-4 py-3 text-right"><Button variant="ghost" size="icon" onClick={() => setEditing(provider)}><Pencil className="h-4 w-4" /></Button>
           <Button variant="ghost" size="icon" className="text-destructive" onClick={() => remove(provider)}><Trash2 className="h-4 w-4" /></Button></td>
       </tr>)}</tbody></table>
-      {providers.length === 0 && <div className="px-4 py-8 text-center text-muted-foreground">No providers configured</div>}
+      {providers.length === 0 && <EmptyPanel icon={KeyRoundIcon} title="No providers configured" action={<Button size="sm" variant="outline" onClick={() => setCreating(true)}><Plus className="mr-1 h-4 w-4" />New provider</Button>} />}
     </div>}
   </div>;
 }

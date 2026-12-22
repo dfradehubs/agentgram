@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { getSharedSession, cloneSharedSession } from "@/lib/api";
 import { useT } from "@/lib/i18n";
+import Link from "next/link";
 import { Loader2, AlertCircle } from "lucide-react";
 
 export default function SharedSessionPage() {
@@ -45,20 +46,30 @@ export default function SharedSessionPage() {
     return () => { cancelled = true; };
   }, [token, t]);
 
-  if (error) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background">
-        <div className="mx-auto max-w-md rounded-xl border bg-card p-8 text-center shadow-sm">
-          <AlertCircle className="mx-auto mb-4 h-12 w-12 text-destructive" />
-          <p className="text-lg font-medium text-foreground">{error}</p>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background">
-      <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+    <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-background px-4">
+      <div className="flex items-center gap-2 text-sm font-semibold">
+        <span className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-[13px] font-bold text-primary-foreground">A</span>
+        Agentgram
+      </div>
+      <div className="w-full max-w-sm rounded-lg border bg-card p-6 text-center shadow-[0_1px_2px_rgb(15_23_42/0.04)]">
+        {error ? (
+          <>
+            <span className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-lg bg-destructive/10 text-destructive">
+              <AlertCircle className="h-5 w-5" />
+            </span>
+            <p className="text-sm font-medium text-foreground">{error}</p>
+            <Link href="/" className="mt-4 inline-flex h-8 items-center rounded-md bg-primary px-3 text-[13px] font-medium text-primary-foreground hover:bg-primary/90">
+              {t("nav.backToChat")}
+            </Link>
+          </>
+        ) : (
+          <>
+            <Loader2 className="mx-auto mb-3 h-6 w-6 animate-spin text-primary" />
+            <p className="text-sm text-muted-foreground">{t("shared.opening")}</p>
+          </>
+        )}
+      </div>
     </div>
   );
 }

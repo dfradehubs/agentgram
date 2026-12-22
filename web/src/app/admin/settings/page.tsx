@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import type { AppSetting } from "@/lib/types";
 import { getAdminSettings, updateAdminSettings } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/admin/PageHeader";
 import { toast } from "sonner";
 import { AdminTableSkeleton } from "@/components/admin/AdminTableSkeleton";
 
@@ -63,31 +64,28 @@ export default function AdminSettingsPage() {
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">General Configuration</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Runtime operational settings — no redeploy. Applied at once on this
-            instance; other instances converge within ~30s.
-          </p>
-        </div>
-        <Button onClick={handleSave} disabled={!dirty || saving}>
-          {saving ? "Saving…" : "Save changes"}
-        </Button>
-      </div>
+      <PageHeader
+        title="General Configuration"
+        description="Runtime operational settings — no redeploy. Applied at once on this instance; other instances converge within ~30s."
+        actions={
+          <Button size="sm" onClick={handleSave} disabled={!dirty || saving}>
+            {saving ? "Saving…" : "Save changes"}
+          </Button>
+        }
+      />
 
       {loading ? (
         <AdminTableSkeleton columns={2} rows={4} />
       ) : (
-        <div className="max-w-2xl space-y-8">
+        <div className="max-w-3xl space-y-6">
           {sections.map((sec) => (
             <section key={sec.name}>
-              <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 {sec.name}
               </h2>
-              <div className="divide-y rounded-lg border">
+              <div className="divide-y rounded-lg border bg-card">
                 {sec.items.map((s) => (
-                  <div key={s.key} className="p-4">
+                  <div key={s.key} className="px-4 py-3">
                     <div className="flex items-center justify-between gap-4">
                       <label htmlFor={s.key} className="text-sm font-medium">
                         {s.label}
@@ -97,7 +95,7 @@ export default function AdminSettingsPage() {
                         type={s.type === "int" ? "number" : "text"}
                         min={s.type === "int" ? (s.allow_zero ? 0 : (s.min ?? 1)) : undefined}
                         max={s.type === "int" && s.max ? s.max : undefined}
-                        className="w-40 rounded-md border bg-background px-3 py-2 text-right text-sm"
+                        className="h-8 w-40 rounded-md border bg-card px-2.5 text-right font-mono text-[13px]"
                         value={values[s.key] ?? ""}
                         onChange={(e) => setValues((prev) => ({ ...prev, [s.key]: e.target.value }))}
                       />
