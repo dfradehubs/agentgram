@@ -8,6 +8,8 @@ import type {
   AdminMCPServer,
   AdminSkill,
   AdminToolset,
+  MCPToolPolicyEvaluateRequest,
+  MCPToolPolicyEvaluateResult,
   UserSkill,
   SkillDetail,
   AuditEventsResponse,
@@ -390,6 +392,16 @@ export async function updateAdminMCPServer(id: string, server: Partial<AdminMCPS
 
 export async function deleteAdminMCPServer(id: string): Promise<void> {
   await fetchApi(`/api/admin/mcp/${id}`, { method: "DELETE" });
+}
+
+export async function evaluateMCPToolPolicy(
+  serverId: string,
+  body: MCPToolPolicyEvaluateRequest,
+): Promise<MCPToolPolicyEvaluateResult> {
+  return fetchApi<MCPToolPolicyEvaluateResult>(
+    `/api/admin/mcp/${encodeURIComponent(serverId)}/tool-policy/evaluate`,
+    { method: "POST", body: JSON.stringify(body) },
+  );
 }
 
 export async function getAuditEvents(params: Record<string, string>): Promise<AuditEventsResponse> {

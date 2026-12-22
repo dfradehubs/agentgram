@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { TagInput } from "./TagInput";
 import { ApiKeyRulesEditor } from "./ApiKeyRulesEditor";
 import { ToolPolicyEditor } from "./ToolPolicyEditor";
+import { serializePolicy } from "@/lib/tool-policy";
 
 interface MCPFormProps {
   server?: AdminMCPServer;
@@ -45,7 +46,7 @@ export function MCPForm({ server, onSave, onCancel }: MCPFormProps) {
       auth_header_name: form.auth_type === "bearer" ? form.auth_header_name : "",
       api_key_rules: form.auth_type === "bearer" ? form.api_key_rules : [],
       // Always sent: an empty object clears the policy on the server.
-      tool_policy: form.tool_policy,
+      tool_policy: serializePolicy(form.tool_policy),
     });
   };
 
@@ -53,7 +54,9 @@ export function MCPForm({ server, onSave, onCancel }: MCPFormProps) {
     setForm(prev => ({ ...prev, [field]: value }));
 
   return (
-    <form onSubmit={handleSubmit} className="max-w-2xl space-y-4">
+    <form onSubmit={handleSubmit} className="max-w-4xl space-y-4">
+      <section className="form-section">
+      <h3 className="form-section-title">General</h3>
       <div className="grid grid-cols-2 gap-4">
         <div>
           <label className="mb-1 block text-sm font-medium">ID</label>
@@ -85,7 +88,10 @@ export function MCPForm({ server, onSave, onCancel }: MCPFormProps) {
           rows={2}
         />
       </div>
+      </section>
 
+      <section className="form-section">
+      <h3 className="form-section-title">Connection</h3>
       <div className="grid grid-cols-2 gap-4">
         <div>
           <label className="mb-1 block text-sm font-medium">Transport</label>
@@ -236,6 +242,10 @@ export function MCPForm({ server, onSave, onCancel }: MCPFormProps) {
         </div>
       )}
 
+      </section>
+
+      <section className="form-section">
+      <h3 className="form-section-title">Access</h3>
       <TagInput
         label="Allowed users"
         values={form.allowed_users}
@@ -249,13 +259,15 @@ export function MCPForm({ server, onSave, onCancel }: MCPFormProps) {
         onChange={v => setForm(prev => ({ ...prev, allowed_groups: v }))}
         placeholder="/google-workspace/group@example.com"
       />
+      </section>
 
       <ToolPolicyEditor
+        serverId={server?.id}
         policy={form.tool_policy}
         onChange={p => setForm(prev => ({ ...prev, tool_policy: p }))}
       />
 
-      <div className="flex gap-2 pt-4">
+      <div className="sticky bottom-0 z-10 -mx-1 flex gap-2 border-t bg-background/95 px-1 py-3 backdrop-blur">
         <Button type="submit">{server ? "Save changes" : "Create server"}</Button>
         <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
       </div>

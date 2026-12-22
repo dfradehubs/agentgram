@@ -304,11 +304,52 @@ export interface SkillDetail extends UserSkill {
 
 export type MCPToolEffect = "allow" | "deny";
 
+export type MCPToolConditionOp =
+  | "equals"
+  | "not_equals"
+  | "in"
+  | "not_in"
+  | "prefix"
+  | "regex"
+  | "not_regex"
+  | "exists"
+  | "not_exists";
+
+// MCPToolCondition constrains one tool-call argument. `param` is a dot path
+// into the call's arguments; `value` is used by the scalar ops, `values` by
+// in/not_in, neither by exists/not_exists.
+export interface MCPToolCondition {
+  param: string;
+  op: MCPToolConditionOp;
+  value?: string;
+  values?: string[];
+}
+
 export interface MCPToolRule {
   pattern: string;
   effect: MCPToolEffect;
   users?: string[];
   groups?: string[];
+  conditions?: MCPToolCondition[];
+  cel?: string;
+  message?: string;
+}
+
+export interface MCPToolPolicyEvaluateRequest {
+  tool: string;
+  arguments: Record<string, unknown>;
+  email: string;
+  groups: string[];
+  tool_policy?: MCPToolPolicy;
+}
+
+export interface MCPToolPolicyEvaluateResult {
+  allowed: boolean;
+  reason: string;
+  /** Message the caller would see on denial, when the rule defines one. */
+  message?: string;
+  /** 1-based index of the decisive rule; null when no rule decided. */
+  rule: number | null;
 }
 
 export type MCPToolAnnotation = "read_only" | "destructive";
