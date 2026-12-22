@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bot, Server, Users, UsersRound, ArrowLeft, Brain, BarChart3, Settings, KeyRound, BookOpen, ScrollText } from "lucide-react";
+import { Bot, Server, Users, UsersRound, ArrowLeft, Brain, BarChart3, Settings, KeyRound, BookOpen, ScrollText, Layers } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useUser } from "@/hooks/useUser";
 
@@ -12,6 +12,7 @@ const navItems = [
   { href: "/admin/groups", label: "Groups", icon: UsersRound },
   { href: "/admin/mcp", label: "MCP Servers", icon: Server, editor: true },
   { href: "/admin/skills", label: "Skills", icon: BookOpen, editor: true },
+  { href: "/admin/toolsets", label: "Toolsets", icon: Layers, editor: true },
   { href: "/admin/providers", label: "Providers", icon: KeyRound },
   { href: "/admin/llm", label: "LLM Models", icon: Brain },
   { href: "/admin/users", label: "Users", icon: Users },

@@ -144,6 +144,7 @@ export interface AppSetting {
   description: string;
   min?: number;
   max?: number;
+  allow_zero?: boolean;
   value: string;
 }
 
@@ -251,6 +252,7 @@ export interface AdminMCPServer {
   bearer_token?: string;
   auth_header_name?: string;
   api_key_rules?: MCPApiKeyRule[];
+  tool_policy?: MCPToolPolicy;
 }
 
 export interface AuditToolCall {
@@ -298,6 +300,33 @@ export interface UserSkill {
 
 export interface SkillDetail extends UserSkill {
   content: string;
+}
+
+export type MCPToolEffect = "allow" | "deny";
+
+export interface MCPToolRule {
+  pattern: string;
+  effect: MCPToolEffect;
+  users?: string[];
+  groups?: string[];
+}
+
+export type MCPToolAnnotation = "read_only" | "destructive";
+
+export interface MCPToolPolicy {
+  rules?: MCPToolRule[];
+  read_only_users?: string[];
+  read_only_groups?: string[];
+  annotation_overrides?: Record<string, MCPToolAnnotation>;
+}
+
+export interface AdminToolset {
+  id: string;
+  name: string;
+  description: string;
+  tools: string[];
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface AdminSkill {

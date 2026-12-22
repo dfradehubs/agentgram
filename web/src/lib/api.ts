@@ -7,6 +7,7 @@ import type {
   AdminLLMProvider,
   AdminMCPServer,
   AdminSkill,
+  AdminToolset,
   UserSkill,
   SkillDetail,
   AuditEventsResponse,
@@ -427,6 +428,29 @@ export async function updateAdminSkill(id: string, skill: Partial<AdminSkill>): 
 
 export async function deleteAdminSkill(id: string): Promise<void> {
   await fetchApi(`/api/admin/skills/${id}`, { method: "DELETE" });
+}
+
+export async function getAdminToolsets(): Promise<AdminToolset[]> {
+  const data = await fetchApi<{ toolsets: AdminToolset[] }>("/api/admin/toolsets");
+  return data.toolsets || [];
+}
+
+export async function createAdminToolset(toolset: Partial<AdminToolset>): Promise<AdminToolset> {
+  return fetchApi<AdminToolset>("/api/admin/toolsets", {
+    method: "POST",
+    body: JSON.stringify(toolset),
+  });
+}
+
+export async function updateAdminToolset(id: string, toolset: Partial<AdminToolset>): Promise<AdminToolset> {
+  return fetchApi<AdminToolset>(`/api/admin/toolsets/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body: JSON.stringify(toolset),
+  });
+}
+
+export async function deleteAdminToolset(id: string): Promise<void> {
+  await fetchApi(`/api/admin/toolsets/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 export async function getAdminUsers(): Promise<AdminUser[]> {

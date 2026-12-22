@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import type { AdminMCPServer, MCPApiKeyRule } from "@/lib/types";
+import type { AdminMCPServer, MCPApiKeyRule, MCPToolPolicy } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { TagInput } from "./TagInput";
 import { ApiKeyRulesEditor } from "./ApiKeyRulesEditor";
+import { ToolPolicyEditor } from "./ToolPolicyEditor";
 
 interface MCPFormProps {
   server?: AdminMCPServer;
@@ -30,6 +31,7 @@ export function MCPForm({ server, onSave, onCancel }: MCPFormProps) {
     bearer_token: server?.bearer_token || "",
     auth_header_name: server?.auth_header_name || "Authorization",
     api_key_rules: (server?.api_key_rules || []) as MCPApiKeyRule[],
+    tool_policy: (server?.tool_policy || {}) as MCPToolPolicy,
   });
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -42,6 +44,8 @@ export function MCPForm({ server, onSave, onCancel }: MCPFormProps) {
       allowed_groups: form.allowed_groups,
       auth_header_name: form.auth_type === "bearer" ? form.auth_header_name : "",
       api_key_rules: form.auth_type === "bearer" ? form.api_key_rules : [],
+      // Always sent: an empty object clears the policy on the server.
+      tool_policy: form.tool_policy,
     });
   };
 
@@ -244,6 +248,11 @@ export function MCPForm({ server, onSave, onCancel }: MCPFormProps) {
         values={form.allowed_groups}
         onChange={v => setForm(prev => ({ ...prev, allowed_groups: v }))}
         placeholder="/google-workspace/group@example.com"
+      />
+
+      <ToolPolicyEditor
+        policy={form.tool_policy}
+        onChange={p => setForm(prev => ({ ...prev, tool_policy: p }))}
       />
 
       <div className="flex gap-2 pt-4">

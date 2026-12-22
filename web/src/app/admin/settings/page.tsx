@@ -95,7 +95,7 @@ export default function AdminSettingsPage() {
                       <input
                         id={s.key}
                         type={s.type === "int" ? "number" : "text"}
-                        min={s.type === "int" ? (s.min ?? 1) : undefined}
+                        min={s.type === "int" ? (s.allow_zero ? 0 : (s.min ?? 1)) : undefined}
                         max={s.type === "int" && s.max ? s.max : undefined}
                         className="w-40 rounded-md border bg-background px-3 py-2 text-right text-sm"
                         value={values[s.key] ?? ""}
