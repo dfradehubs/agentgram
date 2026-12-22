@@ -131,6 +131,11 @@ func (h *AdminMCPHandler) CreateMCPServer(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	if err := models.ValidateMCPServerID(req.ID); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusBadRequest)
+		return
+	}
+
 	// Validate URL against SSRF
 	if err := security.ValidateEndpointURL(req.URL); err != nil {
 		http.Error(w, fmt.Sprintf(`{"error":"invalid url: %s"}`, err.Error()), http.StatusBadRequest)

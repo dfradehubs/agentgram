@@ -52,9 +52,9 @@ func (f *fakeSkillRepo) Get(_ context.Context, id string) (*models.Skill, error)
 	}
 	return nil, context.Canceled // any error; handler maps it to "skill not found"
 }
-func (f *fakeSkillRepo) Create(context.Context, *models.Skill) error                 { return nil }
-func (f *fakeSkillRepo) Update(context.Context, *models.Skill) error                 { return nil }
-func (f *fakeSkillRepo) Delete(context.Context, string) error                        { return nil }
+func (f *fakeSkillRepo) Create(context.Context, *models.Skill) error { return nil }
+func (f *fakeSkillRepo) Update(context.Context, *models.Skill) error { return nil }
+func (f *fakeSkillRepo) Delete(context.Context, string) error        { return nil }
 func (f *fakeSkillRepo) UpdatePermissions(context.Context, string, []string, []string) error {
 	return nil
 }
@@ -70,9 +70,9 @@ func TestToolsListFiltersSkillsByAccess(t *testing.T) {
 		&models.Skill{ID: "hidden", Name: "Hidden", AllowedUsers: []string{"other@example.com"}},
 	)
 
-	resp, _, err := s.HandleMessage(
+	resp, err := s.HandleMessage(
 		[]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`),
-		"user@example.com", []string{"sre"}, "")
+		"user@example.com", []string{"sre"})
 	if err != nil {
 		t.Fatalf("HandleMessage: %v", err)
 	}

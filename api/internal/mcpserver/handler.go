@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"sync"
 	"time"
 
 	"strings"
@@ -16,7 +18,6 @@ import (
 	"github.com/dfradehubs/agentgram-api/internal/audit"
 	"github.com/dfradehubs/agentgram-api/internal/auth"
 	"github.com/dfradehubs/agentgram-api/internal/config"
-	"github.com/dfradehubs/agentgram-api/internal/identity"
 	lf "github.com/dfradehubs/agentgram-api/internal/langfuse"
 	"github.com/dfradehubs/agentgram-api/internal/mcp"
 	"github.com/dfradehubs/agentgram-api/internal/middleware"
@@ -27,23 +28,29 @@ import (
 	"github.com/dfradehubs/agentgram-api/internal/service"
 	appsettings "github.com/dfradehubs/agentgram-api/internal/settings"
 	"github.com/dfradehubs/agentgram-api/internal/store"
+	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 )
 
 // Handler is the HTTP handler for MCP protocol requests
 type Handler struct {
-	server            *Server
-	registry          *agents.Registry
-	mcpRegistry       *mcp.Registry
-	proxy             *proxy.Proxy
-	sessionStore      store.SessionStore
-	userService       *service.UserService
-	groupRepo         repository.GroupRepository
-	oidcClient        *auth.OIDCClient
-	langfuseTracer    *lf.Tracer
-	cfg               *config.Config
-	oauth2Mgr         *mcp.OAuth2Manager
-	mcpRepo           repository.MCPServerRepository
+	server         *Server
+	registry       *agents.Registry
+	mcpRegistry    *mcp.Registry
+	proxy          *proxy.Proxy
+	sessionStore   store.SessionStore
+	userService    *service.UserService
+	groupRepo      repository.GroupRepository
+	oidcClient     *auth.OIDCClient
+	langfuseTracer *lf.Tracer
+	cfg            *config.Config
+	oauth2Mgr      *mcp.OAuth2Manager
+	mcpRepo        repository.MCPServerRepository
+	userHeaders    *mcp.UserHeaderResolver
+	warmTimeout    time.Duration
+	// warming maps each server with a tools/list handshake in flight to a
+	// channel closed when it ends.
+	warming           sync.Map
 	moderator         *orchestrator.Moderator
 	moderatorResolver *orchestrator.ModeratorResolver
 	settings          *appsettings.Service
@@ -78,9 +85,14 @@ func NewHandler(
 	llmRepo repository.LLMModelRepository,
 	settingsService *appsettings.Service,
 	auditRepo repository.AuditEventRepository,
+	rdb *redis.Client,
 ) *Handler {
+	srv := NewServer(registry, mcpRegistry, userService, groupRepo, skillRepo, logger)
+	if rdb != nil {
+		srv.sessions = NewSessionStore(rdb, logger)
+	}
 	return &Handler{
-		server:            NewServer(registry, mcpRegistry, userService, groupRepo, skillRepo, logger),
+		server:            srv,
 		registry:          registry,
 		mcpRegistry:       mcpRegistry,
 		proxy:             proxy.NewProxy(logger),
@@ -92,6 +104,7 @@ func NewHandler(
 		cfg:               cfg,
 		oauth2Mgr:         oauth2Mgr,
 		mcpRepo:           mcpRepo,
+		userHeaders:       mcp.NewUserHeaderResolver(oauth2Mgr, mcpRepo, logger),
 		moderatorResolver: orchestrator.NewModeratorResolver(llmRepo, lfTracer, logger),
 		settings:          settingsService,
 		auditRepo:         auditRepo,
@@ -115,12 +128,27 @@ func (h *Handler) HandleMCP(w http.ResponseWriter, r *http.Request) {
 
 	userEmail := claims.GetEmail()
 	userGroups := claims.GetGroups()
-	mcpSessionID := r.Header.Get("Mcp-Session-Id")
 
-	// Parse to check if this is a tools/call — we handle it specially
 	var req jsonRPCRequest
 	if err := json.Unmarshal(body, &req); err != nil {
 		h.writeJSON(w, http.StatusOK, h.server.MarshalError(nil, errCodeParse, "parse error"))
+		return
+	}
+	if req.JSONRPC != "2.0" {
+		h.writeJSON(w, http.StatusOK, h.server.MarshalError(req.ID, errCodeInvalidRequest, "invalid jsonrpc version"))
+		return
+	}
+
+	if req.Method == "initialize" {
+		h.handleInitialize(w, r, body, userEmail, userGroups)
+		return
+	}
+
+	mcpSessionID := r.Header.Get("Mcp-Session-Id")
+	if mcpSessionID != "" && !h.sessionKnown(r.Context(), mcpSessionID, userEmail) {
+		// The spec's 404 makes the client open a new session on its own instead
+		// of the user having to reconnect the server by hand.
+		h.writeJSON(w, http.StatusNotFound, h.server.MarshalError(req.ID, errCodeInvalidRequest, "session not found"))
 		return
 	}
 
@@ -129,16 +157,15 @@ func (h *Handler) HandleMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// All other methods handled by the server
-	resp, newSessionID, err := h.server.HandleMessage(body, userEmail, userGroups, mcpSessionID)
+	if req.Method == "tools/list" {
+		h.warmPerUserServers(r.Context(), userEmail, userGroups)
+	}
+
+	resp, err := h.server.HandleMessage(body, userEmail, userGroups)
 	if err != nil {
 		h.logger.Error("MCP message handling error", zap.Error(err))
 		h.writeJSON(w, http.StatusInternalServerError, h.server.MarshalError(nil, errCodeInternal, "internal error"))
 		return
-	}
-
-	if newSessionID != "" {
-		w.Header().Set("Mcp-Session-Id", newSessionID)
 	}
 
 	// Notifications don't get a response
@@ -150,26 +177,140 @@ func (h *Handler) HandleMCP(w http.ResponseWriter, r *http.Request) {
 	h.writeJSON(w, http.StatusOK, resp)
 }
 
-// HandleSSE handles GET /mcp — SSE stream for server-to-client notifications.
-// MCP Streamable HTTP transport requires this endpoint. We keep the connection
-// open but don't send any events (we don't use server-initiated notifications).
-func (h *Handler) HandleSSE(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.WriteHeader(http.StatusOK)
-
-	// Keep connection open until client disconnects
-	flusher, ok := w.(http.Flusher)
-	if ok {
-		flusher.Flush()
+// handleInitialize answers the handshake and opens a session owned by the caller.
+// Without Redis the server still works, only without conversation continuity.
+func (h *Handler) handleInitialize(w http.ResponseWriter, r *http.Request, body []byte, userEmail string, userGroups []string) {
+	resp, err := h.server.HandleMessage(body, userEmail, userGroups)
+	if err != nil {
+		h.logger.Error("MCP initialize error", zap.Error(err))
+		h.writeJSON(w, http.StatusInternalServerError, h.server.MarshalError(nil, errCodeInternal, "internal error"))
+		return
 	}
-	<-r.Context().Done()
+
+	// A caller without an email would share the empty owner with every other one.
+	var sessionID string
+	if userEmail != "" {
+		sessionID, err = h.server.sessions.Create(r.Context(), userEmail)
+		if err != nil {
+			h.logger.Warn("MCP session not created, continuing without one", zap.String("user_email", userEmail), zap.Error(err))
+		}
+	}
+	if sessionID != "" {
+		w.Header().Set("Mcp-Session-Id", sessionID)
+		h.logger.Info("MCP session initialized", zap.String("mcp_session_id", sessionID), zap.String("user_email", userEmail))
+	}
+	h.writeJSON(w, http.StatusOK, resp)
 }
 
-// HandleSessionTerminate handles DELETE /mcp — terminates the MCP session
+// sessionKnown reports whether the session exists and belongs to the caller. A
+// Redis error lets the request through: the session only carries continuity,
+// and rejecting it would send the client into an initialize loop while Redis
+// is down.
+func (h *Handler) sessionKnown(ctx context.Context, sessionID, userEmail string) bool {
+	if !isSessionID(sessionID) {
+		return false
+	}
+	known, err := h.server.sessions.Lookup(ctx, sessionID, userEmail)
+	if err != nil {
+		h.logger.Warn("MCP session lookup failed, accepting the request", zap.String("mcp_session_id", sessionID), zap.Error(err))
+		return true
+	}
+	return known
+}
+
+// defaultWarmTimeout bounds how long tools/list waits for per-user MCP servers
+// to handshake. A server still initializing is listed on the next tools/list.
+const defaultWarmTimeout = 3 * time.Second
+
+// warmPerUserServers handshakes, with the caller's credentials, the per-user MCP
+// servers this replica has not made ready yet. They start disconnected on every
+// pod, so without it tools/list would depend on which replica answered. It
+// waits at most warmTimeout, so a hanging backend can't hold every tools/list;
+// the handshakes it leaves running finish in the background.
+func (h *Handler) warmPerUserServers(ctx context.Context, userEmail string, userGroups []string) {
+	if h.mcpRegistry == nil || h.userHeaders == nil {
+		return
+	}
+	// The handshakes may outlive the request; they keep its identity values.
+	ctx = context.WithoutCancel(ctx)
+	var wg sync.WaitGroup
+	for _, server := range h.mcpRegistry.List() {
+		if !server.IsPerUser() || server.IsReady() || !mcp.HasAccess(server, userEmail, userGroups) {
+			continue
+		}
+		wg.Add(1)
+		go func(info *mcp.ServerInfo) {
+			defer wg.Done()
+			headers, _ := h.userHeaders.Resolve(ctx, info, userEmail, userGroups)
+			if headers == nil {
+				return
+			}
+			h.warmServer(info, headers)
+		}(server)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	timeout := h.warmTimeout
+	if timeout == 0 {
+		timeout = defaultWarmTimeout
+	}
+	select {
+	case <-done:
+	case <-time.After(timeout):
+		h.logger.Warn("tools/list stopped waiting for per-user MCP servers", zap.Duration("timeout", timeout))
+	}
+}
+
+// warmServer makes one server ready. A call that finds a handshake in flight
+// waits for it instead of queuing another against a backend that may be
+// hanging. If that handshake failed, possibly on its caller's credentials, the
+// waiter tries once with its own: each failure costs one more handshake at
+// most, not one per waiting caller.
+func (h *Handler) warmServer(info *mcp.ServerInfo, headers map[string]string) {
+	const maxAttempts = 2
+	for attempt := 0; attempt < maxAttempts && !info.IsReady(); attempt++ {
+		done := make(chan struct{})
+		// Keyed by the ServerInfo, not its ID: a config change replaces it, and the
+		// new one must not wait on the old one's handshake.
+		if inFlight, loaded := h.warming.LoadOrStore(info, done); loaded {
+			<-inFlight.(chan struct{})
+			continue
+		}
+		h.initialize(info, headers, done)
+		return
+	}
+}
+
+func (h *Handler) initialize(info *mcp.ServerInfo, headers map[string]string, done chan struct{}) {
+	defer close(done)
+	defer h.warming.Delete(info)
+	if err := h.mcpRegistry.EnsureInitialized(info, headers); err != nil {
+		h.logger.Warn("per-user MCP server init on tools/list failed",
+			zap.String("server_id", info.ID()), zap.Error(err))
+	}
+}
+
+// HandleGet answers GET /mcp. The server sends no server-initiated messages, so
+// it offers no standalone SSE stream: the spec's 405 tells the client so, and no
+// idle connection is left open for a pod rotation to cut.
+func (h *Handler) HandleGet(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Allow", "POST, DELETE")
+	http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+}
+
+// HandleSessionTerminate handles DELETE /mcp: the client ends its session.
 func (h *Handler) HandleSessionTerminate(w http.ResponseWriter, r *http.Request) {
-	// MCP spec: DELETE terminates the session
+	sessionID := r.Header.Get("Mcp-Session-Id")
+	claims := middleware.GetUserFromContext(r.Context())
+	if sessionID != "" && claims != nil {
+		if err := h.server.sessions.Delete(r.Context(), sessionID, claims.GetEmail()); err != nil {
+			h.logger.Warn("failed to delete MCP session", zap.String("mcp_session_id", sessionID), zap.Error(err))
+		}
+	}
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -213,6 +354,10 @@ func (h *Handler) supportedScopes() []string {
 const authServerMetadataTimeout = 5 * time.Second
 
 func (h *Handler) getIssuer() string {
+	if h.cfg == nil {
+		return ""
+	}
+
 	issuer := h.cfg.MCPServer.Issuer
 	if issuer == "" {
 		issuer = h.cfg.Auth.Keycloak.Issuer
@@ -240,21 +385,29 @@ func (h *Handler) getIssuer() string {
 // existing clients have tokens whose audience matches "https://host" and would
 // break if we started advertising a path-suffixed resource.
 func (h *Handler) HandleResourceMetadata(w http.ResponseWriter, r *http.Request) {
-	// Advertise THIS server as the authorization server, not Keycloak directly.
-	// MCP clients (Claude Code, Cursor) follow authorization_servers[0] to discover
-	// the AS metadata (RFC 8414) and then perform Dynamic Client Registration
-	// (RFC 7591) against the registration_endpoint they find in that document. If we
-	// point them at the Keycloak issuer, they read Keycloak's own metadata whose
-	// registration_endpoint is clients-registrations/openid-connect — which Istio
-	// RBACs to 403 ("RBAC: access denied"), breaking auth before it starts. Pointing
-	// at our own host makes clients read HandleAuthServerMetadata instead, which
-	// proxies Keycloak's real authorization/token endpoints but overrides
-	// registration_endpoint to our static /register handler.
+	// Advertise the REAL authorization server (the configured issuer), not this
+	// host. Clients follow authorization_servers[0] to fetch the AS metadata
+	// (RFC 8414); if we point them at ourselves they get a document whose
+	// "issuer" belongs to the IdP, and RFC 8414 §3.3 requires the issuer to be
+	// identical to the one the well-known URI was built from — precisely to
+	// stop authorization-server mix-up and impersonation (§6.2). Spec-strict
+	// clients MUST reject it: Codex CLI fails with "OAuth authorization server
+	// issuer does not match authorization metadata origin" before the browser
+	// ever opens.
+	//
+	// Client registration (pre-registered client, CIMD, DCR) is entirely the
+	// authorization server's business: clients read its RFC 8414 document.
 	resource := fmt.Sprintf("https://%s", r.Host)
+
+	authServer := strings.TrimRight(h.getIssuer(), "/")
+	if authServer == "" {
+		// No issuer configured: nothing else we could point at.
+		authServer = resource
+	}
 
 	metadata := map[string]interface{}{
 		"resource":              resource,
-		"authorization_servers": []string{resource},
+		"authorization_servers": []string{authServer},
 		"scopes_supported":      h.supportedScopes(),
 	}
 
@@ -278,6 +431,16 @@ func (h *Handler) HandleAuthServerMetadata(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	// Never publish someone else's issuer under our origin. Serving it makes
+	// this endpoint indistinguishable from an authorization-server mix-up
+	// attack (RFC 8414 §3.3, §6.2), and strict clients abort discovery instead
+	// of following the document. A 404 is the honest answer: we are a resource
+	// server, and oauth-protected-resource already names the real AS.
+	if !issuerServedByHost(issuer, r.Host) {
+		h.writeAuthServerMetadataNotFound(w, issuer)
+		return
+	}
+
 	metadata, err := h.fetchIssuerMetadata(r.Context(), issuer)
 	if err != nil {
 		h.logger.Warn("failed to fetch issuer metadata, serving minimal fallback",
@@ -296,26 +459,7 @@ func (h *Handler) HandleAuthServerMetadata(w http.ResponseWriter, r *http.Reques
 
 	metadata["scopes_supported"] = h.supportedScopes()
 
-	// Configure the Dynamic Client Registration (DCR - RFC 7591) based on selected mode
-	switch h.cfg.MCPServer.DCRMode {
-	case "upstream":
-		// Keep the upstream Keycloak registration_endpoint as is, if present
-	case "disabled":
-		delete(metadata, "registration_endpoint")
-	case "static":
-		fallthrough
-	default:
-		// Override registration_endpoint to route DCR through our static handler
-		// instead of Keycloak's (which is gated by Istio/oauth2-proxy and would
-		// also allow arbitrary realm client creation). See HandleClientRegistration.
-		metadata["registration_endpoint"] = fmt.Sprintf("https://%s/register", r.Host)
-	}
-
-	// Drop mtls_endpoint_aliases entirely. Keycloak populates it with its own
-	// registration/token/introspection endpoints; some MCP clients read the
-	// nested registration_endpoint from here and bypass our proxy, hitting
-	// Keycloak's clients-registrations endpoint (which Istio RBACs to 403).
-	// We don't offer mTLS-bound endpoints anyway, so the field is misleading.
+	// We don't offer mTLS-bound endpoints, so the field is misleading.
 	delete(metadata, "mtls_endpoint_aliases")
 
 	w.Header().Set("Content-Type", "application/json")
@@ -323,54 +467,59 @@ func (h *Handler) HandleAuthServerMetadata(w http.ResponseWriter, r *http.Reques
 	json.NewEncoder(w).Encode(metadata)
 }
 
-// HandleClientRegistration implements RFC 7591 Dynamic Client Registration.
-// It always returns the pre-registered public client (agentgram-mcp) configured
-// in Keycloak instead of actually registering a new client. MCP clients like
-// Cursor insist on DCR even when a client_id is configured statically, so
-// returning a canned response lets them proceed without exposing Keycloak's
-// realm to anonymous client creation.
-//
-// The client_id is public (advertised in docs/MCP.md); handing it out via this
-// endpoint doesn't leak anything. Keycloak still enforces scopes, PKCE, and
-// the realm's redirect_uri policy on the subsequent authorize/token calls.
-func (h *Handler) HandleClientRegistration(w http.ResponseWriter, r *http.Request) {
-	clientID := h.cfg.MCPServer.ClientID
-	if clientID == "" {
-		http.Error(w, "mcp client_id not configured", http.StatusServiceUnavailable)
-		return
+// issuerServedByHost reports whether the configured issuer lives on this host,
+// i.e. whether we may legitimately publish RFC 8414 metadata for it under our
+// own origin. Only the host is compared: the scheme is fixed by the well-known
+// URL and the path is what RFC 8414 §3 turns into the well-known path.
+func issuerServedByHost(issuer, host string) bool {
+	if host == "" {
+		return false
 	}
 
-	var req struct {
-		RedirectURIs []string `json:"redirect_uris"`
-		ClientName   string   `json:"client_name"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-
-	redirectURIs := req.RedirectURIs
-	if len(redirectURIs) == 0 {
-		redirectURIs = []string{"http://localhost/callback"}
+	u, err := url.Parse(issuer)
+	if err != nil {
+		return false
 	}
 
-	response := map[string]interface{}{
-		"client_id":                  clientID,
-		"client_id_issued_at":        time.Now().Unix(),
-		"redirect_uris":              redirectURIs,
-		"grant_types":                []string{"authorization_code", "refresh_token"},
-		"response_types":             []string{"code"},
-		"token_endpoint_auth_method": "none",
-		"scope":                      strings.Join(h.supportedScopes(), " "),
-		"application_type":           "native",
+	return strings.EqualFold(u.Host, host)
+}
+
+// canonicalAuthServerMetadataURL builds the RFC 8414 §3.1 well-known URL for an
+// issuer: the path component is inserted between /.well-known/<type> and the
+// rest, so https://idp/realms/x becomes
+// https://idp/.well-known/oauth-authorization-server/realms/x.
+func canonicalAuthServerMetadataURL(issuer string) string {
+	u, err := url.Parse(issuer)
+	if err != nil || u.Host == "" {
+		return ""
 	}
 
-	h.logger.Info("MCP dynamic client registration served (static)",
-		zap.String("client_id", clientID),
-		zap.String("user_agent", r.UserAgent()),
-		zap.Strings("redirect_uris", redirectURIs))
+	path := strings.Trim(u.Path, "/")
+	metadataPath := "/.well-known/oauth-authorization-server"
+	if path != "" {
+		metadataPath += "/" + path
+	}
+
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: metadataPath}).String()
+}
+
+// writeAuthServerMetadataNotFound answers a probe for AS metadata we must not
+// serve, naming where the real document lives so a client (or a human reading
+// curl output) can follow it.
+func (h *Handler) writeAuthServerMetadataNotFound(w http.ResponseWriter, issuer string) {
+	body := map[string]interface{}{
+		"error":             "not_found",
+		"error_description": "this host is a protected resource, not an authorization server; see the authorization_servers entry in /.well-known/oauth-protected-resource",
+		"issuer":            issuer,
+	}
+	if canonical := canonicalAuthServerMetadataURL(issuer); canonical != "" {
+		body["authorization_server_metadata"] = canonical
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(response)
+	w.WriteHeader(http.StatusNotFound)
+	json.NewEncoder(w).Encode(body)
 }
 
 // fetchIssuerMetadata retrieves the raw openid-configuration JSON from the
@@ -425,7 +574,7 @@ func (h *Handler) handleToolsCall(w http.ResponseWriter, r *http.Request, req js
 
 	// Handle MCP server tool calls (mcp_{serverID}__{toolName})
 	if serverID, mcpToolName, ok := GetMCPToolFromName(params.Name); ok {
-		h.handleMCPToolCall(w, r, req, serverID, mcpToolName, params.Arguments, userEmail, userGroups)
+		h.handleMCPToolCall(w, r, req, serverID, mcpToolName, params.Arguments, userEmail, userGroups, mcpSessionID)
 		return
 	}
 
@@ -492,7 +641,7 @@ func (h *Handler) handleToolsCall(w http.ResponseWriter, r *http.Request, req js
 	// Resolve session: use provided session_id, or look up from MCP session mapping
 	sessionID := args.SessionID
 	if sessionID == "" && mcpSessionID != "" {
-		if sid, ok := h.server.sessions.GetAgentSession(mcpSessionID, agentID); ok {
+		if sid, ok := h.server.sessions.GetAgentSession(r.Context(), mcpSessionID, userEmail, agentID); ok {
 			sessionID = sid
 		}
 	}
@@ -505,6 +654,7 @@ func (h *Handler) handleToolsCall(w http.ResponseWriter, r *http.Request, req js
 			"agent_name":     agent.Name,
 			"agent_protocol": agent.Protocol,
 			"source":         "mcp",
+			"mcp_session_id": mcpSessionID,
 		})
 		lfTrace.SetInput(truncateString(args.Question, 1000))
 	}
@@ -602,8 +752,8 @@ func (h *Handler) handleToolsCall(w http.ResponseWriter, r *http.Request, req js
 		if cr.sessionID != "" {
 			responseText += fmt.Sprintf("\n\n---\n[session_id: %s]", cr.sessionID)
 		}
-		if mcpSessionID != "" && cr.sessionID != "" {
-			h.server.sessions.SetAgentSession(mcpSessionID, agentID, cr.sessionID)
+		if cr.sessionID != "" {
+			h.server.sessions.SetAgentSession(r.Context(), mcpSessionID, userEmail, agentID, cr.sessionID)
 		}
 		h.recordAudit(&models.AuditEvent{
 			UserEmail: userEmail, UserGroups: userGroups,
@@ -624,8 +774,8 @@ func (h *Handler) handleToolsCall(w http.ResponseWriter, r *http.Request, req js
 	}
 
 	// Store the agent session mapping for future calls
-	if mcpSessionID != "" && cr.sessionID != "" {
-		h.server.sessions.SetAgentSession(mcpSessionID, agentID, cr.sessionID)
+	if cr.sessionID != "" {
+		h.server.sessions.SetAgentSession(r.Context(), mcpSessionID, userEmail, agentID, cr.sessionID)
 	}
 
 	// Build response text with session context
@@ -725,7 +875,7 @@ func (h *Handler) handleAdminToolCall(w http.ResponseWriter, r *http.Request, re
 
 // handleMCPToolCall handles a tools/call for an MCP server tool.
 // It forwards the call to the remote MCP server via the MCP client.
-func (h *Handler) handleMCPToolCall(w http.ResponseWriter, r *http.Request, req jsonRPCRequest, serverID, toolName string, arguments json.RawMessage, userEmail string, userGroups []string) {
+func (h *Handler) handleMCPToolCall(w http.ResponseWriter, r *http.Request, req jsonRPCRequest, serverID, toolName string, arguments json.RawMessage, userEmail string, userGroups []string, mcpSessionID string) {
 	if h.mcpRegistry == nil {
 		h.writeJSON(w, http.StatusOK, h.server.MarshalToolResult(req.ID, "MCP servers not available", true))
 		return
@@ -752,33 +902,19 @@ func (h *Handler) handleMCPToolCall(w http.ResponseWriter, r *http.Request, req 
 		}
 	}
 
-	// Forward user JWT for forward_auth servers, or resolve OAuth2 token
-	var extraHeaders map[string]string
-	if server.Config.ForwardAuth {
-		authHeader := middleware.GetAuthHeaderFromContext(r.Context())
-		if authHeader != "" {
-			extraHeaders = map[string]string{"Authorization": authHeader}
-		}
-	} else if server.Config.IsOAuth2() && h.oauth2Mgr != nil && h.mcpRepo != nil {
-		mcpServer, srvErr := h.mcpRepo.Get(r.Context(), serverID)
-		if srvErr == nil {
-			token, _ := h.oauth2Mgr.GetToken(r.Context(), mcpServer, userEmail)
-			if token != nil {
-				extraHeaders = map[string]string{"Authorization": "Bearer " + token.AccessToken}
-			} else {
-				h.writeJSON(w, http.StatusOK, h.server.MarshalToolResult(req.ID, "OAuth2 authorization required. Please connect via the Agentgram web UI first.", true))
-				return
-			}
-		}
+	extraHeaders, consentRequired := h.userHeaders.Resolve(r.Context(), server, userEmail, userGroups)
+	if consentRequired {
+		h.writeJSON(w, http.StatusOK, h.server.MarshalToolResult(req.ID, "OAuth2 authorization required. Please connect via the Agentgram web UI first.", true))
+		return
 	}
 
-	// Identity headers ride along with the credential so the initialize
-	// handshake (background context) also carries them; the tool call itself
-	// gets them from r.Context() at the MCP client level.
-	extraHeaders = identity.Merge(r.Context(), extraHeaders)
-
-	// Lazy-initialize server if needed
-	if (server.Config.ForwardAuth || server.Config.IsOAuth2()) && extraHeaders != nil {
+	// Lazy-initialize server if needed. Without the caller's own credential the
+	// call would run on the client another user initialized.
+	if server.Config.IsPerUser() {
+		if extraHeaders == nil {
+			h.writeJSON(w, http.StatusOK, h.server.MarshalToolResult(req.ID, "No credential for this MCP server is configured for your user.", true))
+			return
+		}
 		if err := h.mcpRegistry.EnsureInitialized(server, extraHeaders); err != nil {
 			h.logger.Error("failed to initialize MCP server",
 				zap.String("server_id", serverID),
@@ -792,10 +928,11 @@ func (h *Handler) handleMCPToolCall(w http.ResponseWriter, r *http.Request, req 
 	var lfTrace *lf.Trace
 	if h.langfuseTracer != nil && h.langfuseTracer.Enabled() {
 		lfTrace = h.langfuseTracer.StartTrace(r.Context(), "mcp:tool", userEmail, "", map[string]interface{}{
-			"server_id":   serverID,
-			"server_name": server.Config.Name,
-			"tool_name":   toolName,
-			"source":      "mcp",
+			"server_id":      serverID,
+			"server_name":    server.Config.Name,
+			"tool_name":      toolName,
+			"source":         "mcp",
+			"mcp_session_id": mcpSessionID,
 		})
 		lfTrace.SetInput(args)
 	}

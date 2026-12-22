@@ -87,13 +87,35 @@ type ServerConfig struct {
 // MCPServerConfig holds configuration for the MCP server endpoint
 type MCPServerConfig struct {
 	Enabled      bool          `yaml:"enabled"`
-	Issuer       string        `yaml:"issuer"`        // Independent Keycloak issuer for MCP server. Defaults to Auth.Keycloak.Issuer
-	ClientID     string        `yaml:"client_id"`     // Keycloak client ID for MCP clients (e.g. "agentgram-mcp")
-	DCRMode      string        `yaml:"dcr_mode"`      // Dynamic Client Registration mode: "static" (canned response), "upstream" (Keycloak DCR), or "disabled"
-	ExtraScopes  []string      `yaml:"extra_scopes"`  // Extra OAuth scopes advertised to MCP clients on top of the required base set. Typically a Keycloak client scope with an audience mapper (e.g. "mcp:custom-audience") so strict clients like Claude get a token whose aud the upstream agent accepts.
-	StaticTokens []StaticToken `yaml:"static_tokens"` // Service-account tokens that bypass Keycloak (e.g. internal automation)
+	Issuer       string        `yaml:"issuer"`       // Independent Keycloak issuer for MCP server. Defaults to Auth.Keycloak.Issuer
+	ClientID     string        `yaml:"client_id"`    // Keycloak client ID for MCP clients (e.g. "agentgram-mcp")
+	ExtraScopes  []string      `yaml:"extra_scopes"` // Extra OAuth scopes advertised to MCP clients on top of the required base set. Typically a Keycloak client scope with an audience mapper (e.g. "mcp:custom-audience") so strict clients like Claude get a token whose aud the upstream agent accepts.
+	StaticTokens []StaticToken `yaml:"static_tokens"`
+	// XAA turns on Claude Enterprise-Managed Authorization (ID-JAG, Claude-issued
+	// mode) for the MCP endpoint. Off while xaa.issuer is empty.
+	XAA XAAConfig `yaml:"xaa"`
 	// NOTE: tool-call timeout and max tool-call rounds are runtime settings now
 	// (admin → General Configuration), not YAML — see internal/settings.
+}
+
+// XAAConfig configures the jwt-bearer exchange that Keycloak's token endpoint
+// hands to agentgram for Claude's ID-JAGs (see internal/xaa).
+type XAAConfig struct {
+	// Issuer is the Claude-issued assertion issuer of your Claude organization
+	// (https://identity.anthropic.com/issuers/<id>). The only one trusted.
+	Issuer string `yaml:"issuer"`
+	// AllowedEmailDomains limits which users an assertion may act for.
+	AllowedEmailDomains []string `yaml:"allowed_email_domains"`
+	// KeycloakURL is the in-cluster base URL of Keycloak, used for the Admin API
+	// and the token endpoint. Defaults to the origin of mcp_server.issuer.
+	KeycloakURL string `yaml:"keycloak_url"`
+	// ClientID is the confidential Keycloak client agentgram exchanges with. It
+	// is also the alias of its identity provider and the iss of its assertions.
+	ClientID     string `yaml:"client_id"`
+	ClientSecret string `yaml:"client_secret"`
+	// SigningKey is the PEM EC P-256 private key that signs agentgram's
+	// assertions; Keycloak's identity provider holds the public half.
+	SigningKey string `yaml:"signing_key"`
 }
 
 // StaticToken declares a long-lived bearer token mapped to synthetic claims.
@@ -265,11 +287,6 @@ func LoadConfig(path string) (*Config, error) {
 	}
 	if cfg.Database.MaxConns == 0 {
 		cfg.Database.MaxConns = 25
-	}
-
-	// MCP defaults
-	if cfg.MCPServer.DCRMode == "" {
-		cfg.MCPServer.DCRMode = "static"
 	}
 
 	// Metrics defaults

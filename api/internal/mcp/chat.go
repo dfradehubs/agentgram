@@ -23,6 +23,13 @@ type ChatOrchestrator struct {
 	llmRepo     repository.LLMModelRepository
 	maxRoundsFn func() int // resolves the max LLM ↔ tool rounds per request (runtime setting)
 	logger      *zap.Logger
+	// newProvider overrides the LLM provider construction; nil uses llm.NewProvider.
+	newProvider func(*models.LLMModel) (llm.Provider, error)
+}
+
+// SetProviderFactory overrides how the orchestrator builds its LLM provider.
+func (o *ChatOrchestrator) SetProviderFactory(f func(*models.LLMModel) (llm.Provider, error)) {
+	o.newProvider = f
 }
 
 // maxRounds resolves the current max tool-call rounds (0 if unset → default).
@@ -115,7 +122,7 @@ func (o *ChatOrchestrator) Chat(ctx context.Context, w http.ResponseWriter, serv
 	return RunLoop(ctx, w, LoopParams{
 		SessionID:         sessionID,
 		SessionStore:      sessionStore,
-		LLMClient:         newTracedLLMClient(modelCfg, "mcp-chat"),
+		LLMClient:         o.newTracedLLMClient(modelCfg, "mcp-chat"),
 		Tools:             server.GetTools(),
 		Messages:          ConvertToLLMMessages(req.Messages),
 		Handler:           handler,
@@ -125,8 +132,10 @@ func (o *ChatOrchestrator) Chat(ctx context.Context, w http.ResponseWriter, serv
 	})
 }
 
-// ChatMulti handles multi-server MCP chat: combines tools from N servers, routes tool calls
-func (o *ChatOrchestrator) ChatMulti(ctx context.Context, w http.ResponseWriter, servers []*ServerInfo, req *MultiChatRequest, sessionID string, sessionStore store.SessionStore, extraHeaders map[string]string) (*RunResult, error) {
+// ChatMulti handles multi-server MCP chat: combines tools from N servers, routes tool calls.
+// headersByServer holds each per-user server's own credential, keyed by server ID;
+// servers absent from it use their static client headers only.
+func (o *ChatOrchestrator) ChatMulti(ctx context.Context, w http.ResponseWriter, servers []*ServerInfo, req *MultiChatRequest, sessionID string, sessionStore store.SessionStore, headersByServer map[string]map[string]string) (*RunResult, error) {
 	// Separate connected vs disconnected servers
 	var connectedServers []*ServerInfo
 	var disconnectedNames []string
@@ -198,7 +207,7 @@ func (o *ChatOrchestrator) ChatMulti(ctx context.Context, w http.ResponseWriter,
 			}
 			realToolName := parts[1]
 			serverID := parts[0]
-			result, err := targetServer.Client.CallToolWithHeaders(ctx, realToolName, tc.Arguments, extraHeaders)
+			result, err := targetServer.Client.CallToolWithHeaders(ctx, realToolName, tc.Arguments, headersByServer[targetServer.Config.ID])
 			if err != nil {
 				o.logger.Warn("MCP tool call failed",
 					zap.String("tool", realToolName),
@@ -230,7 +239,7 @@ func (o *ChatOrchestrator) ChatMulti(ctx context.Context, w http.ResponseWriter,
 	return RunLoop(ctx, w, LoopParams{
 		SessionID:         sessionID,
 		SessionStore:      sessionStore,
-		LLMClient:         newTracedLLMClient(modelCfg, "mcp-chat-multi"),
+		LLMClient:         o.newTracedLLMClient(modelCfg, "mcp-chat-multi"),
 		Tools:             allTools,
 		Messages:          ConvertToLLMMessages(req.Messages),
 		Handler:           handler,
@@ -243,8 +252,12 @@ func (o *ChatOrchestrator) ChatMulti(ctx context.Context, w http.ResponseWriter,
 
 // newTracedLLMClient creates an LLM client with Langfuse tracing wrapping.
 // The TracedProvider checks for a trace in context at call time, so wrapping is safe even without an active trace.
-func newTracedLLMClient(model *models.LLMModel, genName string) *LLMClient {
-	provider, err := llm.NewProvider(model)
+func (o *ChatOrchestrator) newTracedLLMClient(model *models.LLMModel, genName string) *LLMClient {
+	build := llm.NewProvider
+	if o.newProvider != nil {
+		build = o.newProvider
+	}
+	provider, err := build(model)
 	if err != nil {
 		return NewLLMClient(model)
 	}

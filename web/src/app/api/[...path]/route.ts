@@ -3,6 +3,7 @@ export const revalidate = 0;
 export const runtime = "nodejs";
 
 import logger from "@/lib/logger";
+import { backendUrl } from "@/lib/backend-url";
 
 const getBackendUrl = () =>
   process.env.BACKEND_URL || "http://localhost:8080";
@@ -24,7 +25,8 @@ async function proxy(
 
   logger.info({ method: request.method, path: targetPath }, "proxy request");
 
-  const url = new URL(targetPath, getBackendUrl());
+  const url = backendUrl("/api", path, getBackendUrl());
+  if (!url) return new Response("Not Found", { status: 404 });
 
   const { searchParams } = new URL(request.url);
   searchParams.forEach((value, key) => url.searchParams.set(key, value));

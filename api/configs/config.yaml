@@ -72,7 +72,6 @@ mcp_server:
   enabled: true
   issuer: "${ENV:MCP_SERVER_ISSUER}"
   client_id: "${ENV:MCP_SERVER_CLIENT_ID}"
-  dcr_mode: "${ENV:MCP_SERVER_DCR_MODE}"
   # Extra OAuth scopes advertised to MCP clients on top of the required base set
   # (openid, profile, email, groups, offline_access). Typically a Keycloak client
   # scope carrying an audience mapper, so strict clients like Claude — which only
@@ -80,6 +79,17 @@ mcp_server:
   # upstream agent (e.g. ADK) accepts. Omit if you don't enforce audience upstream.
   # extra_scopes:
   #   - "mcp:custom-audience"
+  #
+  # Claude Enterprise-Managed Authorization (XAA, Claude-issued mode): members of
+  # your Claude organization get a token without an interactive login. Off while
+  # issuer is empty. Requires Keycloak; see docs/MCP.md for the IdP side.
+  # xaa:
+  #   issuer: "https://identity.anthropic.com/issuers/<id>"
+  #   allowed_email_domains: ["example.com"]
+  #   client_id: "agentgram-xaa"
+  #   client_secret: "${ENV:XAA_CLIENT_SECRET}"
+  #   signing_key: "${ENV:XAA_SIGNING_KEY}"
+  #
   # tool-call timeout & max rounds are runtime settings (admin → General Configuration)
 
 metrics:

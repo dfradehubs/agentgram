@@ -45,7 +45,7 @@ The API runs database migrations automatically on startup.
 
 ## Routing
 
-`ingress.yaml` sends the MCP/OAuth paths (`/mcp`, `/.well-known/`, `/register`) straight to the API,
+`ingress.yaml` sends the MCP/OAuth paths (`/mcp`, `/.well-known/`) straight to the API,
 and everything else to the web app. The web app proxies `/api/*` and `/auth/*` to the API in-cluster
 via `BACKEND_URL`. SSE buffering is disabled on the Ingress so streaming responses flush in real time.
 

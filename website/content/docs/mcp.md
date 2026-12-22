@@ -4,10 +4,12 @@ weight: 7
 ---
 
 Agentgram ships a standard **MCP server** that turns your agents into tools for any
-MCP-compatible IDE or CLI. It implements the full discovery and auth flow defined by the spec —
-protected resource metadata (RFC 9728), authorization server discovery (RFC 8414) and
-**Dynamic Client Registration** (RFC 7591) — so any conformant client connects with **just the URL**.
-No client ID, scopes or endpoints to configure by hand.
+MCP-compatible IDE or CLI. It implements the discovery flow defined by the spec — protected
+resource metadata (RFC 9728) pointing at your identity provider's authorization server (RFC 8414) —
+so a conformant client connects with **just the URL** and registers itself through whatever your IdP
+offers: **Client ID Metadata Documents** (CIMD), **Dynamic Client Registration** (RFC 7591), or a
+pre-registered client id. Claude organizations can also skip the login entirely with
+**Enterprise-Managed Authorization** (XAA).
 
 That includes editors and agents such as **Claude Code**, **Cursor**, and any other tool that speaks
 the MCP HTTP transport with OAuth.
@@ -37,12 +39,13 @@ claude mcp add --transport http agentgram http://localhost:8080/mcp
 ```
 
 Other MCP clients follow the same pattern: point them at the `/mcp` endpoint and let the standard
-discovery + DCR flow do the rest.
+discovery flow do the rest. If your IdP offers neither CIMD nor open DCR, give the client your
+pre-registered public client id (`--client-id` in Claude Code, `"client_id"` in Cursor's `mcp.json`).
 
 ## Authenticate
 
-On first use the client runs the OAuth flow automatically (it discovers the authorization server and
-registers itself via DCR). In Claude Code, run `/mcp`, select `agentgram`, and sign in once.
+On first use the client runs the OAuth flow automatically (it discovers your IdP and registers itself
+via CIMD or DCR, or uses the client id you configured). In Claude Code, run `/mcp`, select `agentgram`, and sign in once.
 
 ## Use it
 
