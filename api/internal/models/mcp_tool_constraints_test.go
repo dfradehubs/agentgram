@@ -301,6 +301,12 @@ func TestToolConditionsNestedValues(t *testing.T) {
 		{"allow not_in, list on the path", ToolRuleAllow, ToolCondNotIn, `{"filters":[{"env":"prod"}]}`, false},
 		{"allow not_regex, other list", ToolRuleAllow, ToolCondNotRegex, `{"filters":{"env":["dev"]}}`, true},
 		{"allow not_exists, list on the path", ToolRuleAllow, ToolCondNotExists, `{"filters":[{"env":"dev"}]}`, false},
+		{"deny equals, JSON list in a string", ToolRuleDeny, ToolCondEquals, `{"filters":{"env":"[\"prod\"]"}}`, false},
+		{"deny equals, JSON object in a string on the path", ToolRuleDeny, ToolCondEquals, `{"filters":"{\"env\":\"prod\"}"}`, false},
+		{"deny equals, JSON string inside a list", ToolRuleDeny, ToolCondEquals, `{"filters":{"env":["[\"prod\"]"]}}`, false},
+		{"allow not_equals, JSON list in a string", ToolRuleAllow, ToolCondNotEquals, `{"filters":{"env":"[\"prod\"]"}}`, false},
+		{"allow not_regex, JSON object in a string", ToolRuleAllow, ToolCondNotRegex, `{"filters":"{\"env\":\"prod\"}"}`, false},
+		{"deny equals, text that is not JSON", ToolRuleDeny, ToolCondEquals, `{"filters":{"env":"[prod"}}`, true},
 		{"allow equals, list", ToolRuleAllow, ToolCondEquals, `{"filters":{"env":["prod"]}}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

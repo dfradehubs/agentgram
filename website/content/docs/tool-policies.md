@@ -51,7 +51,7 @@ not `logs-team-x`. Non-string arguments are compared by their JSON text (`42`, `
 argument makes the positive operators false and the negative ones true.
 
 Lists and objects can't be used to get past a rule: a `deny` rule also matches if any value nested in
-the argument does (`["prod"]`, `{"eq": "prod"}`), and a negative operator in an `allow` rule must hold
+the argument does (`["prod"]`, `{"eq": "prod"}`, or the same JSON inside a string), and a negative operator in an `allow` rule must hold
 for every nested value. Positive operators in an `allow` rule only look at the argument itself, so a
 list doesn't pass where the policy expects a string.
 

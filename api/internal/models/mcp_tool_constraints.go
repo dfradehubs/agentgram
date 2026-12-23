@@ -131,34 +131,57 @@ func argText(v interface{}) string {
 
 // nestedTexts collects every scalar the upstream could read at a dot path when
 // the caller sends lists or objects where the policy expects a scalar: the
-// leaves of the value itself, and values reached through lists on the way.
+// leaves of the value itself, and values reached through lists on the way. A
+// string holding a JSON list or object is walked too, because some upstreams
+// (FastMCP among them) decode it before running the tool.
 func nestedTexts(v interface{}, path []string) []string {
 	var out []string
-	var walk func(v interface{}, path []string, nested bool)
-	walk = func(v interface{}, path []string, nested bool) {
+	var walk func(v interface{}, path []string, nested bool, decodes int)
+	walk = func(v interface{}, path []string, nested bool, decodes int) {
 		switch x := v.(type) {
 		case []interface{}:
 			for _, e := range x {
-				walk(e, path, true)
+				walk(e, path, true, decodes)
 			}
 		case map[string]interface{}:
 			if len(path) > 0 {
 				if e, ok := x[path[0]]; ok {
-					walk(e, path[1:], nested)
+					walk(e, path[1:], nested, decodes)
 				}
 				return
 			}
 			for _, e := range x {
-				walk(e, nil, true)
+				walk(e, nil, true, decodes)
 			}
 		default:
 			if len(path) == 0 && nested {
 				out = append(out, argText(v))
 			}
+			if s, ok := v.(string); ok && decodes > 0 {
+				if decoded, ok := decodeJSONContainer(s); ok {
+					walk(decoded, path, true, decodes-1)
+				}
+			}
 		}
 	}
-	walk(v, path, false)
+	walk(v, path, false, maxNestedJSONDecodes)
 	return out
+}
+
+// maxNestedJSONDecodes bounds how many levels of JSON-in-a-string are decoded.
+const maxNestedJSONDecodes = 3
+
+// decodeJSONContainer parses s when it is a JSON list or object.
+func decodeJSONContainer(s string) (interface{}, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" || (s[0] != '[' && s[0] != '{') {
+		return nil, false
+	}
+	var v interface{}
+	if err := json.Unmarshal([]byte(s), &v); err != nil {
+		return nil, false
+	}
+	return v, true
 }
 
 // holds evaluates one condition for a rule with the given effect. A missing
