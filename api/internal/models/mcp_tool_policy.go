@@ -192,7 +192,7 @@ func (p *MCPToolPolicy) Decide(req ToolRequest) ToolDecision {
 	allowedBy := 0
 	for i := range p.Rules {
 		rule := &p.Rules[i]
-		if ok, _ := path.Match(rule.Pattern, req.Tool); !ok {
+		if !globMatch(rule.Pattern, req.Tool) {
 			continue
 		}
 		if !subjectMatches(rule.Users, rule.Groups, req.Email, groups) {

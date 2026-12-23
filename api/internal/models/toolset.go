@@ -71,9 +71,19 @@ func (t *Toolset) Allows(toolName string) bool {
 		return true
 	}
 	for _, p := range t.Tools {
-		if ok, _ := path.Match(p, toolName); ok {
+		if globMatch(p, toolName) {
 			return true
 		}
 	}
 	return false
+}
+
+// globMatch matches a tool-name glob (path.Match syntax) against a tool name,
+// letting '*' and '?' span '/' too: MCP tool names may contain '/', and
+// path.Match would otherwise never match them, so a catch-all deny like "*"
+// would silently skip "admin/delete_namespace". Malformed patterns never match.
+func globMatch(pattern, name string) bool {
+	const sep = "\x00"
+	ok, err := path.Match(strings.ReplaceAll(pattern, "/", sep), strings.ReplaceAll(name, "/", sep))
+	return err == nil && ok
 }
