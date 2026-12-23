@@ -37,13 +37,14 @@ test.describe("Sessions", () => {
     await expect(sessionRow(page, b)).toBeVisible({ timeout: 10000 });
 
     // Back to the first one: its messages are loaded, the second's are not.
+    // Look in the messages only: the chat header also shows the session name.
     await sessionRow(page, a).getByRole("button").first().click();
-    await expect(page.getByRole("main").getByText(a, { exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId("user-message").getByText(a, { exact: true })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("main").getByText(b, { exact: true })).toHaveCount(0);
 
     // And forth again.
     await sessionRow(page, b).getByRole("button").first().click();
-    await expect(page.getByRole("main").getByText(b, { exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId("user-message").getByText(b, { exact: true })).toBeVisible({ timeout: 10000 });
   });
 
   test("delete session", async ({ page }) => {
