@@ -41,6 +41,9 @@ taken, set `E2E_WEB_PORT`, `E2E_API_PORT` and `E2E_MOCK_PORT` for compose and
 `E2E_BASE_URL=http://localhost:<E2E_WEB_PORT>` and
 `E2E_API_URL=http://localhost:<E2E_API_PORT>` for Playwright.
 
+CI runs this suite on every pull request, next to the Go and web unit tests. If it
+fails, the run's `playwright-report` artifact has the report and the traces.
+
 ## Pull requests
 
 - Keep PRs focused.
