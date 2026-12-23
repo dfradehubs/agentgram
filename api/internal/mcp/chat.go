@@ -108,7 +108,7 @@ func (o *ChatOrchestrator) Chat(ctx context.Context, w http.ResponseWriter, serv
 			return nil, fmt.Errorf("streaming not supported")
 		}
 		SetupSSEHeaders(w)
-		errMsg := fmt.Sprintf("MCP server '%s' not connected", server.Config.Name)
+		errMsg := fmt.Sprintf("MCP server '%s' not connected", server.config().Name)
 		if statusErr != "" {
 			errMsg += ": " + statusErr
 		}
@@ -177,7 +177,7 @@ func (o *ChatOrchestrator) ChatMulti(ctx context.Context, w http.ResponseWriter,
 		if status == "connected" {
 			connectedServers = append(connectedServers, server)
 		} else {
-			disconnectedNames = append(disconnectedNames, server.Config.Name)
+			disconnectedNames = append(disconnectedNames, server.config().Name)
 		}
 	}
 
@@ -203,10 +203,10 @@ func (o *ChatOrchestrator) ChatMulti(ctx context.Context, w http.ResponseWriter,
 	toolServerMap := make(map[string]*ServerInfo) // prefixedName -> server
 	for _, server := range connectedServers {
 		for _, t := range server.VisibleTools(caller.Email, caller.Groups) {
-			prefixed := server.Config.ID + "__" + t.Name
+			prefixed := server.config().ID + "__" + t.Name
 			allTools = append(allTools, Tool{
 				Name:        prefixed,
-				Description: fmt.Sprintf("[%s] %s", server.Config.Name, t.Description),
+				Description: fmt.Sprintf("[%s] %s", server.config().Name, t.Description),
 				InputSchema: t.InputSchema,
 			})
 			toolServerMap[prefixed] = server
@@ -225,10 +225,10 @@ func (o *ChatOrchestrator) ChatMulti(ctx context.Context, w http.ResponseWriter,
 	// false for a tool the model was never given: unknown, or hidden by policy.
 	route := func(name string) (server *ServerInfo, tool string, offered bool) {
 		if s := toolServerMap[name]; s != nil {
-			return s, strings.TrimPrefix(name, s.Config.ID+"__"), true
+			return s, strings.TrimPrefix(name, s.config().ID+"__"), true
 		}
 		for _, s := range connectedServers {
-			if t, ok := strings.CutPrefix(name, s.Config.ID+"__"); ok && (server == nil || len(t) < len(tool)) {
+			if t, ok := strings.CutPrefix(name, s.config().ID+"__"); ok && (server == nil || len(t) < len(tool)) {
 				server, tool = s, t
 			}
 		}
@@ -241,7 +241,7 @@ func (o *ChatOrchestrator) ChatMulti(ctx context.Context, w http.ResponseWriter,
 			// A tool hidden by policy goes on to Execute, which refuses and
 			// audits it, as in the single-server chat.
 			if offered || (server != nil && !server.ToolAccess(tool, tc.Arguments, caller.Email, caller.Groups).Allowed) {
-				return tool, server.Config.ID, false
+				return tool, server.config().ID, false
 			}
 			o.logger.Warn("unknown tool server", zap.String("tool", tc.Name))
 			return tc.Name, "", true
@@ -257,11 +257,11 @@ func (o *ChatOrchestrator) ChatMulti(ctx context.Context, w http.ResponseWriter,
 			if !offered {
 				return "Error: unknown tool"
 			}
-			result, err := targetServer.Client.CallToolWithHeaders(ctx, realToolName, tc.Arguments, headersByServer[targetServer.Config.ID])
+			result, err := targetServer.Client.CallToolWithHeaders(ctx, realToolName, tc.Arguments, headersByServer[targetServer.config().ID])
 			if err != nil {
 				o.logger.Warn("MCP tool call failed",
 					zap.String("tool", realToolName),
-					zap.String("server", targetServer.Config.ID),
+					zap.String("server", targetServer.config().ID),
 					zap.Error(err))
 				return fmt.Sprintf("Error: %v", err)
 			}

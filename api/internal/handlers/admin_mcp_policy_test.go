@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,9 +18,13 @@ import (
 type evalMCPRepo struct {
 	repository.MCPServerRepository
 	servers map[string]*models.MCPServer
+	err     error
 }
 
 func (r *evalMCPRepo) Get(_ context.Context, id string) (*models.MCPServer, error) {
+	if r.err != nil {
+		return nil, r.err
+	}
 	if s, ok := r.servers[id]; ok {
 		return s, nil
 	}
@@ -100,5 +105,12 @@ func TestEvaluateToolPolicy_UnknownReadOnlyHint(t *testing.T) {
 		if resp.Allowed || strings.Contains(resp.Reason, "readOnlyHint is unknown") != wantNote {
 			t.Errorf("%s: %+v, want note = %v", tool, resp, wantNote)
 		}
+	}
+}
+
+func TestEvaluateToolPolicyReportsLookupFailures(t *testing.T) {
+	h := NewAdminMCPHandler(&evalMCPRepo{err: errors.New("db down")}, nil, nil, nil, zap.NewNop())
+	if rec, _ := evaluate(t, h, "logs", `{"tool":"search_logs"}`); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("a failed lookup must not look like a missing server: %d %s", rec.Code, rec.Body)
 	}
 }

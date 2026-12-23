@@ -492,8 +492,10 @@ func (r *Registry) List() []*ServerInfo {
 
 // HasAccess checks if a user has access to an MCP server
 func HasAccess(server *ServerInfo, userEmail string, userGroups []string) bool {
+	cfg := server.config()
+
 	// Check allowed_users (wildcard or exact match)
-	for _, u := range server.Config.AllowedUsers {
+	for _, u := range cfg.AllowedUsers {
 		if u == "*" {
 			return true
 		}
@@ -507,7 +509,7 @@ func HasAccess(server *ServerInfo, userEmail string, userGroups []string) bool {
 	for _, g := range userGroups {
 		groupSet[strings.ToLower(g)] = true
 	}
-	for _, allowed := range server.Config.AllowedGroups {
+	for _, allowed := range cfg.AllowedGroups {
 		if groupSet[strings.ToLower(allowed)] {
 			return true
 		}

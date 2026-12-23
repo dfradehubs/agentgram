@@ -8,7 +8,8 @@ import "github.com/dfradehubs/agentgram-api/internal/models"
 // upstream readOnlyHint comes from the cached tool list, so a tool the server
 // no longer lists is judged without one.
 func (s *ServerInfo) ToolAccess(toolName string, args map[string]interface{}, userEmail string, userGroups []string) models.ToolDecision {
-	policy := s.config().ToolPolicy
+	cfg := s.config()
+	policy := cfg.ToolPolicy
 	if policy.IsEmpty() {
 		return models.ToolDecision{Allowed: true}
 	}
@@ -23,7 +24,7 @@ func (s *ServerInfo) ToolAccess(toolName string, args map[string]interface{}, us
 		args = map[string]interface{}{}
 	}
 	return policy.Decide(models.ToolRequest{
-		Tool: toolName, Server: s.Config.ID, Email: userEmail, Groups: userGroups,
+		Tool: toolName, Server: cfg.ID, Email: userEmail, Groups: userGroups,
 		Args: args, UpstreamReadOnly: readOnly,
 	})
 }

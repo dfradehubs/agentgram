@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/dfradehubs/agentgram-api/internal/models"
 )
@@ -143,9 +144,11 @@ func (s *Server) SearchTools(userEmail string, userGroups []string, view ToolVie
 // rankTools scores each tool by how many query terms its name and description
 // contain (name hits weigh more, whole-word name hits most) and returns the
 // ones that hit at least once, best first. An empty query lists everything by
-// name.
+// name. One-letter terms count only when the query has nothing longer, and
+// match whole words.
 func rankTools(catalog []interface{}, query string) []interface{} {
-	terms := tokenize(query)
+	listAll := strings.TrimSpace(query) == ""
+	terms := longTerms(tokenize(query))
 	type scored struct {
 		tool  interface{}
 		name  string
@@ -154,7 +157,7 @@ func rankTools(catalog []interface{}, query string) []interface{} {
 	var hits []scored
 	for _, tool := range catalog {
 		name := toolName(tool)
-		if len(terms) == 0 {
+		if listAll {
 			hits = append(hits, scored{tool: tool, name: name, score: 1})
 			continue
 		}
@@ -164,14 +167,19 @@ func rankTools(catalog []interface{}, query string) []interface{} {
 			nameTokens[t] = true
 		}
 		description := strings.ToLower(toolDescription(tool))
+		descriptionTokens := map[string]bool{}
+		for _, t := range tokenize(description) {
+			descriptionTokens[t] = true
+		}
 		score := 0
 		for _, term := range terms {
+			oneLetter := utf8.RuneCountInString(term) == 1
 			if nameTokens[term] {
 				score += 5
-			} else if strings.Contains(lowerName, term) {
+			} else if !oneLetter && strings.Contains(lowerName, term) {
 				score += 3
 			}
-			if strings.Contains(description, term) {
+			if descriptionTokens[term] || (!oneLetter && strings.Contains(description, term)) {
 				score++
 			}
 		}
@@ -192,19 +200,25 @@ func rankTools(catalog []interface{}, query string) []interface{} {
 	return out
 }
 
-// tokenize lowercases and splits on anything that is not a letter or digit,
-// dropping one-letter noise.
+// tokenize lowercases and splits on anything that is not a letter or digit.
 func tokenize(s string) []string {
-	fields := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	})
-	out := fields[:0]
-	for _, f := range fields {
-		if len(f) > 1 {
-			out = append(out, f)
+}
+
+// longTerms drops one-letter noise, unless there is nothing else.
+func longTerms(terms []string) []string {
+	var long []string
+	for _, t := range terms {
+		if utf8.RuneCountInString(t) > 1 {
+			long = append(long, t)
 		}
 	}
-	return out
+	if len(long) == 0 {
+		return terms
+	}
+	return long
 }
 
 func toolName(tool interface{}) string {

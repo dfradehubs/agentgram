@@ -61,10 +61,12 @@ func (h *AdminMCPHandler) EvaluateToolPolicy(w http.ResponseWriter, r *http.Requ
 	}
 
 	server, err := h.mcpRepo.Get(r.Context(), id)
+	if err != nil && !errors.Is(err, repository.ErrNotFound) {
+		h.logger.Error("evaluate tool policy: server lookup failed", zap.String("id", id), zap.Error(err))
+		writeJSONError(w, "failed to load the mcp server", http.StatusInternalServerError)
+		return
+	}
 	if err != nil || server == nil {
-		if err != nil && !errors.Is(err, repository.ErrNotFound) {
-			h.logger.Debug("evaluate tool policy: server lookup failed", zap.String("id", id), zap.Error(err))
-		}
 		writeJSONError(w, "mcp server not found", http.StatusNotFound)
 		return
 	}

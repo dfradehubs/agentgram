@@ -370,6 +370,15 @@ func TestRankToolsOrdersByRelevance(t *testing.T) {
 	if all := rankTools(catalog, ""); len(all) != 3 || toolName(all[0]) != "ask_logs-agent" {
 		t.Fatalf("an empty query lists everything by name, got %v", all)
 	}
+	catalog = append(catalog, map[string]interface{}{"name": "mcp_lint__check", "description": "Lint C# code"})
+	for _, q := range []string{"C", "C#"} {
+		if got := rankTools(catalog, q); len(got) != 1 || toolName(got[0]) != "mcp_lint__check" {
+			t.Fatalf("search %q = %v", q, got)
+		}
+	}
+	if got := rankTools(catalog, "#"); len(got) != 0 {
+		t.Fatalf("a query without words matches nothing, got %v", got)
+	}
 }
 
 func TestToolsetNarrowsListAndCalls(t *testing.T) {

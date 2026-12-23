@@ -3,9 +3,11 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/dfradehubs/agentgram-api/internal/models"
+	"github.com/dfradehubs/agentgram-api/internal/repository"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -21,6 +23,11 @@ func NewMCPServerRepository(pool *pgxpool.Pool) *MCPServerRepository {
 }
 
 func (r *MCPServerRepository) Create(ctx context.Context, server *models.MCPServer) error {
+	policyJSON, err := marshalToolPolicy(server.ToolPolicy)
+	if err != nil {
+		return err
+	}
+
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
@@ -38,7 +45,7 @@ func (r *MCPServerRepository) Create(ctx context.Context, server *models.MCPServ
 		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
 		server.ID, server.Name, server.Description, server.Transport, server.URL, headersJSON, server.ForwardAuth,
 		authType, server.OAuth2AuthServerURL, server.OAuth2ClientID, server.OAuth2ClientSecret, server.OAuth2Scopes, server.BearerToken,
-		server.AuthHeaderName, marshalToolPolicy(server.ToolPolicy),
+		server.AuthHeaderName, policyJSON,
 	)
 	if err != nil {
 		return fmt.Errorf("insert mcp server: %w", err)
@@ -68,6 +75,9 @@ func (r *MCPServerRepository) Get(ctx context.Context, id string) (*models.MCPSe
 	).Scan(&s.ID, &s.Name, &s.Description, &s.Transport, &s.URL, &headersJSON, &s.ForwardAuth, &s.CreatedAt, &s.UpdatedAt,
 		&s.AuthType, &s.OAuth2AuthServerURL, &s.OAuth2ClientID, &s.OAuth2ClientSecret, &s.OAuth2Scopes, &s.BearerToken,
 		&s.AuthHeaderName, &policyJSON)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("get mcp server: %w", repository.ErrNotFound)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("get mcp server: %w", err)
 	}
@@ -326,8 +336,12 @@ func insertMCPAPIKeyRules(ctx context.Context, tx pgx.Tx, serverID string, rules
 // SetToolPolicy replaces the server's tool policy. A nil or empty policy
 // removes every restriction.
 func (r *MCPServerRepository) SetToolPolicy(ctx context.Context, serverID string, policy *models.MCPToolPolicy) error {
+	policyJSON, err := marshalToolPolicy(policy)
+	if err != nil {
+		return err
+	}
 	tag, err := r.pool.Exec(ctx, `UPDATE mcp_servers SET tool_policy = $2, updated_at = NOW() WHERE id = $1`,
-		serverID, marshalToolPolicy(policy))
+		serverID, policyJSON)
 	if err != nil {
 		return fmt.Errorf("set mcp tool policy: %w", err)
 	}
@@ -337,26 +351,30 @@ func (r *MCPServerRepository) SetToolPolicy(ctx context.Context, serverID string
 	return nil
 }
 
-func marshalToolPolicy(policy *models.MCPToolPolicy) []byte {
+func marshalToolPolicy(policy *models.MCPToolPolicy) ([]byte, error) {
 	if policy == nil {
-		return []byte("{}")
+		return []byte("{}"), nil
 	}
 	data, err := json.Marshal(policy)
 	if err != nil {
-		return []byte("{}")
+		return nil, fmt.Errorf("encode mcp tool policy: %w", err)
 	}
-	return data
+	return data, nil
 }
 
-// unmarshalToolPolicy returns nil for an empty or unreadable policy, so callers
-// can treat nil as "no restriction" without a second check.
+// unmarshalToolPolicy returns nil for an empty policy, so callers can treat nil
+// as "no restriction" without a second check. A policy that can't be read
+// denies every tool: its rules are unknown.
 func unmarshalToolPolicy(data []byte) *models.MCPToolPolicy {
 	if len(data) == 0 {
 		return nil
 	}
 	var policy models.MCPToolPolicy
 	if err := json.Unmarshal(data, &policy); err != nil {
-		return nil
+		return &models.MCPToolPolicy{Rules: []models.MCPToolRule{{
+			Pattern: "*", Effect: models.ToolRuleDeny,
+			Message: "the stored tool policy of this MCP server can't be read; an admin must save it again",
+		}}}
 	}
 	if policy.IsEmpty() && len(policy.AnnotationOverrides) == 0 {
 		return nil
