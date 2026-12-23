@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/cel-go/cel"
+	"github.com/google/cel-go/interpreter"
 )
 
 // Condition operators for argument-level tool rules.
@@ -309,10 +310,13 @@ func CompileToolCEL(expr string) (*toolCEL, error) {
 		if ast.OutputType() != cel.BoolType {
 			return nil, fmt.Errorf("expression must evaluate to a bool, got %s", ast.OutputType())
 		}
+		sized := sizeOperands(ast)
 		prg, err := env.Program(ast,
 			cel.CostLimit(toolCELCostLimit),
 			cel.InterruptCheckFrequency(10),
-			cel.CustomDecoratorV2(strictCELCall),
+			cel.CustomDecoratorV2(func(i interpreter.InterpretableV2) (interpreter.InterpretableV2, error) {
+				return strictCELCall(i, sized)
+			}),
 		)
 		if err != nil {
 			return nil, err
