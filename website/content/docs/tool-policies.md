@@ -90,6 +90,10 @@ A comparison that doesn't match is also treated as an error when the argument mi
 - The value is nested in a list, an object or JSON inside a string: `args.env == 'prod'` with `["prod"]`.
 - The types differ but the text is the same: `args.force == true` with `"true"`.
 - The argument is too large to inspect in full: more than 5,000 values, or a JSON string over 64 KB.
+  Conditions have the same limit: a `deny` rule matches, and a negative operator in an `allow` rule fails.
+
+Some upstreams convert more than that: `1` or `"yes"` to `true`, or `["5"]` to `[5]`. A `deny` rule can't
+foresee every spelling, so use an `allow` rule with the values you accept, such as `args.force == false`.
 
 ### Read-only callers and annotation overrides
 

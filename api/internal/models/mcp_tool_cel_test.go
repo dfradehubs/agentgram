@@ -85,6 +85,10 @@ func TestToolCELHiddenShapes(t *testing.T) {
 		{"args.n == 5", map[string]interface{}{"n": "5.0"}},
 		{"args.n in [5]", map[string]interface{}{"n": "5"}},
 		{"args.ids == []", map[string]interface{}{"ids": "[]"}},
+		{"args.ns == null", map[string]interface{}{"ns": "null"}},
+		{"args.ns == null", map[string]interface{}{"ns": []interface{}{nil}}},
+		{"'env' in args.f", map[string]interface{}{"f": []interface{}{`{"env":"prod"}`}}},
+		{"'env' in args.f", map[string]interface{}{"f": []interface{}{[]interface{}{map[string]interface{}{"env": "prod"}}}}},
 		{"args.envs == ['prod']", map[string]interface{}{"envs": `["prod"]`}},
 		{"'env' in args.f && args.f.env == 'prod'", map[string]interface{}{"f": []interface{}{map[string]interface{}{"env": "prod"}}}},
 		{"args.items.exists(i, has(i.env) && i.env == 'prod')", map[string]interface{}{"items": []interface{}{`{"env":"prod"}`}}},
@@ -125,6 +129,50 @@ func TestToolCELNestedValuesAreBounded(t *testing.T) {
 			t.Errorf("%s took %v (%v)", expr, d, err)
 		} else {
 			t.Logf("%s took %v (%v)", expr, d, err)
+		}
+	}
+}
+
+func TestToolCELOrdinaryCalls(t *testing.T) {
+	req := ToolRequest{Email: "ana@example.com", Args: map[string]interface{}{
+		"offset": 0.0, "query": `{"email":"x","env":"y"}`, "tags": []interface{}{"a"},
+	}}
+	for _, expr := range []string{
+		"args.offset != null",
+		"has(user.email) && user.email != ''",
+		"!('b' in args.tags)",
+	} {
+		if got, err := evalCEL(expr, req); err != nil || !got {
+			t.Errorf("%s = %v, %v; want true", expr, got, err)
+		}
+	}
+}
+
+// Every rule inspects the arguments again, so one inspection must stay cheap
+// whatever the caller sends. Just below the limits is the most expensive case:
+// larger arguments are not decoded.
+func TestToolPolicyInspectionIsBounded(t *testing.T) {
+	big := "[" + strings.Repeat(`"0123456789",`, 4900) + "1]"
+	if len(big) >= maxNestedJSONBytes || nestedIn(big, nil).opaque {
+		t.Fatal("the argument must be inspected in full")
+	}
+	for name, rule := range map[string]MCPToolRule{
+		"condition": {Pattern: "*", Effect: ToolRuleDeny, Conditions: []MCPToolCondition{{Param: "f", Op: ToolCondEquals, Value: "x"}}},
+		"guard":     {Pattern: "*", Effect: ToolRuleDeny, CEL: "has(args.f.x) && args.f.x == 1"},
+	} {
+		p := &MCPToolPolicy{}
+		for i := 0; i < 50; i++ {
+			p.Rules = append(p.Rules, rule)
+		}
+		if err := p.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		p.Decide(ToolRequest{Tool: "x", Args: map[string]interface{}{"f": big}})
+		d := time.Since(start)
+		t.Logf("%s: 50 rules took %v", name, d)
+		if d > 2*time.Second {
+			t.Errorf("%s: 50 rules took %v", name, d)
 		}
 	}
 }

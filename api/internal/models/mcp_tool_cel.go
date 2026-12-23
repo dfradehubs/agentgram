@@ -72,10 +72,6 @@ func errNestedValue() ref.Val {
 	return types.NewErr("the compared value may be nested in a list, an object or a JSON string")
 }
 
-// celNestedLimits keeps one comparison cheap: it runs inside comprehensions,
-// between two checks of the evaluation timeout. Anything larger is opaque.
-var celNestedLimits = nestedLimits{values: 5000, jsonBytes: 64 << 10}
-
 func strictEqual(l, r ref.Val) ref.Val {
 	eq := types.Equal(l, r)
 	if eq != types.False {
@@ -95,6 +91,9 @@ func mayHide(v, want ref.Val) bool {
 		s, ok := v.(types.String)
 		if !ok {
 			return false
+		}
+		if len(s) > maxNestedJSONBytes && looksLikeJSONContainer(string(s)) {
+			return true
 		}
 		_, isJSON, tooDeep := decodeJSONContainer(string(s))
 		return isJSON || tooDeep
@@ -146,8 +145,10 @@ func strictIn(elem, container ref.Val) ref.Val {
 			return errNestedValue()
 		}
 		// 'env' in [{"env": ...}]: a list of objects where an object is expected.
-		if m, ok := candidate.(traits.Mapper); ok && m.Contains(elem) == types.True {
-			return errNestedValue()
+		if s, isString := candidate.(types.String); !isCELScalar(candidate) || (isString && looksLikeJSONContainer(string(s))) {
+			if in := celNested(candidate); in.opaque || (isCELScalar(elem) && slices.Contains(in.keys, celText(elem))) {
+				return errNestedValue()
+			}
 		}
 	}
 	return in
@@ -192,12 +193,12 @@ func (c *toolCEL) checkGuards(args map[string]interface{}) error {
 		if _, found := lookupPath(args, path); found {
 			continue
 		}
-		if in := nestedIn(args, path, nestedLimits{}); in.opaque || len(in.texts) > 0 {
+		if in := nestedIn(args, path); in.opaque || len(in.texts) > 0 {
 			return fmt.Errorf("args.%s may be nested in a list or a JSON string", strings.Join(path, "."))
 		}
 	}
 	if len(c.fields) > 0 {
-		in := nestedIn(args, nil, nestedLimits{})
+		in := nestedIn(args, nil)
 		for _, field := range c.fields {
 			if in.opaque || slices.Contains(in.jsonTexts, field) {
 				return fmt.Errorf("%s may be nested in a JSON string", field)
@@ -213,7 +214,8 @@ func hasGuards(a *cel.Ast) (guards [][]string, fields []string) {
 		if e.Kind() == ast.SelectKind && e.AsSelect().IsTestOnly() {
 			if path, ok := argsPath(e); ok && len(path) > 0 {
 				guards = append(guards, path)
-			} else {
+			} else if op := e.AsSelect().Operand(); op.Kind() != ast.IdentKind || op.AsIdent() != "user" {
+				// The caller has no say in user, unlike comprehension variables.
 				fields = append(fields, e.AsSelect().FieldName())
 			}
 		}
@@ -250,16 +252,24 @@ func isCELScalar(v ref.Val) bool {
 }
 
 // celText is the text of a scalar.
-func celText(v ref.Val) string { return argText(v.Value()) }
+func celText(v ref.Val) string { return argText(celScalar(v)) }
 
-// celNested returns the values nested in v, within celNestedLimits.
+// celScalar is v.Value(), except for null, whose Value is a protobuf enum.
+func celScalar(v ref.Val) interface{} {
+	if v.Type() == types.NullType {
+		return nil
+	}
+	return v.Value()
+}
+
+// celNested returns the values nested in v, within the limits of a walk.
 func celNested(v ref.Val) nestedValues {
-	budget := celNestedLimits.values
+	budget := maxNestedValues
 	native, ok := celNative(v, &budget)
 	if !ok {
 		return nestedValues{opaque: true}
 	}
-	return nestedIn(native, nil, celNestedLimits)
+	return nestedIn(native, nil)
 }
 
 // celNative converts v to plain Go values, giving up when budget runs out.
@@ -290,5 +300,5 @@ func celNative(v ref.Val, budget *int) (interface{}, bool) {
 		}
 		return out, true
 	}
-	return v.Value(), true
+	return celScalar(v), true
 }

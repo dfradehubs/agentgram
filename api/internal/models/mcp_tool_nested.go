@@ -17,18 +17,20 @@ type nestedValues struct {
 	// jsonTexts are the keys and the normalized text of JSON found inside
 	// strings, where escapes (\u0070rod) can hide them from a text match.
 	jsonTexts []string
+	// keys are the object keys at any level.
+	keys []string
 	// opaque is set when the value could not be inspected in full. Callers
 	// must then assume it hides what they look for.
 	opaque bool
 }
 
-// nestedLimits bounds the work of one walk; zero means unlimited.
-type nestedLimits struct {
-	values    int // lists, objects and scalars visited
-	jsonBytes int // total length of the JSON strings decoded
-}
-
 const (
+	// maxNestedValues and maxNestedJSONBytes bound one walk: the lists,
+	// objects and scalars visited, and the total length of the JSON strings
+	// decoded. A policy does many walks per call, on arguments the caller
+	// chooses. Anything larger is opaque.
+	maxNestedValues    = 5000
+	maxNestedJSONBytes = 64 << 10
 	// maxNestedJSONDecodes bounds how many levels of JSON-in-a-string are decoded.
 	maxNestedJSONDecodes = 3
 	// maxNestedDepth is below encoding/json's own limit, which it reports as
@@ -37,22 +39,21 @@ const (
 )
 
 // nestedIn collects the values an upstream could read at a path below v.
-func nestedIn(v interface{}, path []string, limits nestedLimits) nestedValues {
-	w := nestedWalker{limits: limits}
+func nestedIn(v interface{}, path []string) nestedValues {
+	var w nestedWalker
 	w.walk(v, path, false, maxNestedJSONDecodes)
 	return w.out
 }
 
 type nestedWalker struct {
 	out     nestedValues
-	limits  nestedLimits
 	visited int
 	decoded int
 }
 
 func (w *nestedWalker) walk(v interface{}, path []string, nested bool, decodes int) {
 	w.visited++
-	if w.limits.values > 0 && w.visited > w.limits.values {
+	if w.visited > maxNestedValues {
 		w.out.opaque = true
 	}
 	if w.out.opaque {
@@ -71,6 +72,7 @@ func (w *nestedWalker) walk(v interface{}, path []string, nested bool, decodes i
 			return
 		}
 		for k, e := range x {
+			w.out.keys = append(w.out.keys, k)
 			if decodes < maxNestedJSONDecodes {
 				w.out.jsonTexts = append(w.out.jsonTexts, k)
 			}
@@ -91,7 +93,7 @@ func (w *nestedWalker) walkJSON(s string, path []string, decodes int) {
 		return
 	}
 	w.decoded += len(s)
-	if w.limits.jsonBytes > 0 && w.decoded > w.limits.jsonBytes {
+	if w.decoded > maxNestedJSONBytes {
 		w.out.opaque = true
 		return
 	}

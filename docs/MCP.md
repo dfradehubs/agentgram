@@ -317,7 +317,8 @@ search their own indices:
   comparison that doesn't match while the value is nested in the argument
   (`args.env == 'prod'` with `["prod"]`), or has the same text in another type
   (`args.force == true` with `"true"`), is an error too. So is one against an
-  argument too large to inspect: over 5,000 values, or a JSON string over 64 KB.
+  argument too large to inspect: over 5,000 values, or a JSON string over 64 KB
+  (the same limit makes a `deny` rule with conditions match).
 - **`message`** — what the caller is told when the rule denies a call (the model
   in the web chat, or the MCP client as an `isError` result).
 

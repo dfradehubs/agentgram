@@ -147,7 +147,7 @@ func argText(v interface{}) string {
 func (c MCPToolCondition) holds(args map[string]interface{}, effect string) bool {
 	param := strings.TrimSpace(c.Param)
 	v, found := lookupParam(args, param)
-	in := nestedIn(args, strings.Split(param, "."), nestedLimits{})
+	in := nestedIn(args, strings.Split(param, "."))
 	nested := in.texts
 	if c.Op == ToolCondPrefix || c.Op == ToolCondRegex || c.Op == ToolCondNotRegex {
 		nested = append(nested, in.jsonTexts...)
