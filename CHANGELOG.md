@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.16.1] - 2026-12-23
+
+### Fixed
+
+- **CEL rules that use `size()`.** `size()` counts the characters of an argument sent as JSON text, not its elements, so a `deny` rule such as `size(args.ids) == 0` could be avoided by sending `"[]"`. The call is now denied when the two sizes give different answers. Update if any of your tool policies use `size()`; other rules are not affected.
+
+---
+
 ## [0.16.0] - 2026-12-23
 
 ### Added
