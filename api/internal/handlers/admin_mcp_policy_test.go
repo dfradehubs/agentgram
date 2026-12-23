@@ -43,7 +43,7 @@ func evaluate(t *testing.T, h *AdminMCPHandler, id, body string) (*httptest.Resp
 func TestEvaluateToolPolicy(t *testing.T) {
 	logs := &models.MCPServer{ID: "logs", Name: "Logs", ToolPolicy: &models.MCPToolPolicy{Rules: []models.MCPToolRule{{
 		Pattern: "search_logs", Effect: models.ToolRuleAllow, Groups: []string{"team-x"},
-		Conditions: []models.MCPToolCondition{{Param: "index", Op: models.ToolCondRegex, Value: `^logs-team-x(-.*)?$`}},
+		Conditions: []models.MCPToolCondition{{Param: "index", Op: models.ToolCondRegex, Value: `^logs-team-x(-[A-Za-z0-9_.*-]+)?$`}},
 		Message:    "team-x may only search logs-team-x-* indices",
 	}}}}
 	h := NewAdminMCPHandler(&evalMCPRepo{servers: map[string]*models.MCPServer{"logs": logs}}, nil, nil, nil, zap.NewNop())

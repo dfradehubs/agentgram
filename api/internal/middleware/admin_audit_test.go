@@ -256,3 +256,22 @@ func TestAdminAuditLeavesBodyReadable(t *testing.T) {
 	}
 	repo.waitForEvent(t)
 }
+
+func TestIsDryRun(t *testing.T) {
+	cases := []struct {
+		method, path string
+		want         bool
+	}{
+		{http.MethodPost, "/api/admin/mcp/logs/tool-policy/evaluate", true},
+		{http.MethodPost, "/mcp/logs/tool-policy/evaluate", true},
+		{http.MethodPut, "/api/admin/mcp/evaluate", false},
+		{http.MethodDelete, "/api/admin/agents/evaluate", false},
+		{http.MethodPost, "/api/admin/agents/evaluate", false},
+		{http.MethodPut, "/api/admin/mcp/logs/tool-policy/evaluate", false},
+	}
+	for _, c := range cases {
+		if got := isDryRun(httptest.NewRequest(c.method, c.path, nil)); got != c.want {
+			t.Errorf("isDryRun(%s %s) = %v, want %v", c.method, c.path, got, c.want)
+		}
+	}
+}

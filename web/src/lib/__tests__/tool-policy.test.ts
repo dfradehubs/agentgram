@@ -34,7 +34,7 @@ describe("serializeRule", () => {
       effect: "allow",
       groups: ["team-x"],
       conditions: [
-        { param: "index", op: "regex", value: "^logs-team-x(-.*)?$", values: ["stale"] },
+        { param: "index", op: "regex", value: "^logs-team-x(-[A-Za-z0-9_.*-]+)?$", values: ["stale"] },
         { param: "filters.env", op: "in", values: ["stg", " dev ", ""], value: "stale" },
         { param: "dry_run", op: "not_exists", value: "x" },
         { param: "  ", op: "equals", value: "dropped" },
@@ -48,7 +48,7 @@ describe("serializeRule", () => {
       users: [],
       groups: ["team-x"],
       conditions: [
-        { param: "index", op: "regex", value: "^logs-team-x(-.*)?$" },
+        { param: "index", op: "regex", value: "^logs-team-x(-[A-Za-z0-9_.*-]+)?$" },
         { param: "filters.env", op: "in", values: ["stg", "dev"] },
         { param: "dry_run", op: "not_exists" },
       ],

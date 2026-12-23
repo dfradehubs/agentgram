@@ -257,7 +257,7 @@ export function ToolPolicyEditor({ policy, onChange, serverId }: ToolPolicyEdito
                           className="w-full rounded-md border border-input bg-card px-2.5 py-1.5 font-mono text-[12.5px] outline-none focus:border-ring focus:ring-[3px] focus:ring-ring/15"
                           value={rule.cel || ""}
                           onChange={(e) => updateRule(i, { cel: e.target.value })}
-                          placeholder="args.index.startsWith('logs-team-x') && size(args.query) < 500"
+                          placeholder="args.env != 'prod' && size(args.query) < 500"
                         />
                         <p className="mt-1 text-[11.5px] text-muted-foreground">{t("policy.celHint")}</p>
                       </div>
@@ -435,7 +435,7 @@ export function ConditionsEditor({ conditions, onChange }: ConditionsEditorProps
                       className={cn(fieldCls, "w-full font-mono")}
                       value={c.value ?? ""}
                       onChange={(e) => update(i, { ...c, value: e.target.value })}
-                      placeholder={c.op.endsWith("regex") ? "^logs-team-x(-.*)?$" : t("policy.valuePlaceholder")}
+                      placeholder={c.op.endsWith("regex") ? "^logs-team-x(-[A-Za-z0-9_.*-]+)?$" : t("policy.valuePlaceholder")}
                     />
                   )}
                   {arity === "values" && (

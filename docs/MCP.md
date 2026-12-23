@@ -273,7 +273,8 @@ form → *Tool policy*) or sent as `tool_policy` to
   policy narrows the server-level permission; admins are not exempt.
 - **Every denial is audited** (`audit_events`, `status=denied`,
   `error_type=tool_policy`, `source=mcp|web`).
-- On update, omitting `tool_policy` keeps the stored policy; `{}` clears it.
+- On update, omitting `tool_policy` keeps the stored policy; `{}` clears it. Every
+  other omitted field is reset, so send the complete server back.
 
 ### Argument conditions and CEL
 
@@ -287,7 +288,7 @@ search their own indices:
   "effect": "allow",
   "groups": ["team-x"],
   "conditions": [
-    { "param": "index", "op": "regex", "value": "^logs-team-x(-.*)?$" }
+    { "param": "index", "op": "regex", "value": "^logs-team-x(-[A-Za-z0-9_.*-]+)?$" }
   ],
   "message": "team-x may only search logs-team-x-* indices"
 }
@@ -297,13 +298,15 @@ search their own indices:
   `arguments` (`index`, `filters.env`). Operators: `equals`, `not_equals`,
   `prefix`, `regex`, `not_regex` (with `value`), `in`, `not_in` (with `values`),
   `exists`, `not_exists`. Non-string arguments compare as their JSON text (`42`,
-  `true`). Regexes are RE2 and are **not** anchored for you: write `^…$`. A missing
+  `true`). Regexes are RE2 and are **not** anchored for you: write `^…$`, and allow
+  only the characters you expect: with `.*` or `prefix`, a value such as
+  `logs-team-x-a,logs-billing` passes and many search APIs read it as two indices. A missing
   argument makes the positive operators false and the negative ones
   (`not_equals`, `not_in`, `not_regex`, `not_exists`) true.
 - **`cel`** — a [CEL](https://cel.dev) boolean expression for anything the
   operators can't say. Variables: `args` (the arguments), `tool`, `server` and
   `user` (`user.email`, `user.groups`). E.g.
-  `args.index.startsWith('logs-' + user.email.split('@')[0])` or
+  `args.owner == user.email` or
   `'sre' in user.groups || !args.namespace.startsWith('prod')`. Expressions are
   type-checked when the policy is saved (a syntax error is a `400`), run with a
   cost limit and a 50 ms timeout. **An evaluation error denies the call**, for
@@ -335,7 +338,7 @@ refused arguments.
 curl -s -X POST https://agentgram.example.com/api/admin/mcp/logs-mcp/tool-policy/evaluate \
   -H 'Content-Type: application/json' \
   -d '{"tool":"search_logs","arguments":{"index":"logs-billing"},"email":"ana@example.com","groups":["team-x"]}'
-# {"allowed":false,"reason":"tool rule 1 (search_logs) only allows calls where index regex \"^logs-team-x(-.*)?$\"",
+# {"allowed":false,"reason":"tool rule 1 (search_logs) only allows calls where index regex \"^logs-team-x(-[A-Za-z0-9_.*-]+)?$\"",
 #  "message":"team-x may only search logs-team-x-* indices","rule":1}
 ```
 

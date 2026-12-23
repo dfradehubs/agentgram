@@ -37,7 +37,7 @@ describe("ToolPolicyEditor conditions", () => {
 
     fireEvent.change(within(first).getByLabelText("policy.param"), { target: { value: "index" } });
     fireEvent.change(within(first).getByLabelText("policy.operator"), { target: { value: "regex" } });
-    fireEvent.change(within(first).getByLabelText("policy.value"), { target: { value: "^logs-team-x(-.*)?$" } });
+    fireEvent.change(within(first).getByLabelText("policy.value"), { target: { value: "^logs-team-x(-[A-Za-z0-9_.*-]+)?$" } });
 
     fireEvent.change(within(second).getByLabelText("policy.param"), { target: { value: "filters.env" } });
     fireEvent.change(within(second).getByLabelText("policy.operator"), { target: { value: "in" } });
@@ -57,7 +57,7 @@ describe("ToolPolicyEditor conditions", () => {
         users: [],
         groups: [],
         conditions: [
-          { param: "index", op: "regex", value: "^logs-team-x(-.*)?$" },
+          { param: "index", op: "regex", value: "^logs-team-x(-[A-Za-z0-9_.*-]+)?$" },
           { param: "filters.env", op: "in", values: ["stg", "dev"] },
         ],
         cel: "size(args.query) < 500",

@@ -1792,7 +1792,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "cel": {
-                    "description": "CEL is a boolean expression over args, tool, server and user\n({email, groups}), e.g. ` + "`" + `args.index.startsWith('logs-team-x')` + "`" + `.",
+                    "description": "CEL is a boolean expression over args, tool, server and user\n({email, groups}), e.g. ` + "`" + `size(args.query) < 500 && args.env != 'prod'` + "`" + `.",
                     "type": "string"
                 },
                 "conditions": {

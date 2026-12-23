@@ -234,7 +234,7 @@ definitions:
       cel:
         description: |-
           CEL is a boolean expression over args, tool, server and user
-          ({email, groups}), e.g. `args.index.startsWith('logs-team-x')`.
+          ({email, groups}), e.g. `size(args.query) < 500 && args.env != 'prod'`.
         type: string
       conditions:
         items:

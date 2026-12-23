@@ -998,7 +998,7 @@ Creates a new MCP server.
       "users": [],
       "groups": ["team-x"],
       "conditions": [
-        { "param": "index", "op": "regex", "value": "^logs-team-x(-.*)?$" },
+        { "param": "index", "op": "regex", "value": "^logs-team-x(-[A-Za-z0-9_.*-]+)?$" },
         { "param": "filters.env", "op": "in", "values": ["stg", "dev"] }
       ],
       "cel": "size(args.query) < 500",

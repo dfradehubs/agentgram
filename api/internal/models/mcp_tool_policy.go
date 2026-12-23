@@ -66,7 +66,7 @@ type MCPToolRule struct {
 	Groups     []string           `json:"groups,omitempty"`
 	Conditions []MCPToolCondition `json:"conditions,omitempty"`
 	// CEL is a boolean expression over args, tool, server and user
-	// ({email, groups}), e.g. `args.index.startsWith('logs-team-x')`.
+	// ({email, groups}), e.g. `size(args.query) < 500 && args.env != 'prod'`.
 	CEL string `json:"cel,omitempty"`
 	// Message is returned to the caller when the rule denies a call.
 	Message string `json:"message,omitempty"`

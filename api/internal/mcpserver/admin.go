@@ -72,7 +72,7 @@ const (
 		"An allow rule with conditions/cel means \"allow only if\" (a call that fails them is denied with message); " +
 		"a deny rule with them denies only matching calls. Example — team-x may only search logs-team-x-* indices: " +
 		"{\"pattern\":\"search_logs\",\"effect\":\"allow\",\"groups\":[\"team-x\"],\"conditions\":" +
-		"[{\"param\":\"index\",\"op\":\"regex\",\"value\":\"^logs-team-x(-.*)?$\"}]," +
+		"[{\"param\":\"index\",\"op\":\"regex\",\"value\":\"^logs-team-x(-[A-Za-z0-9_.*-]+)?$\"}]," +
 		"\"message\":\"team-x may only search logs-team-x-* indices\"}. Test a policy with " +
 		"admin_evaluate_tool_policy before saving it. "
 

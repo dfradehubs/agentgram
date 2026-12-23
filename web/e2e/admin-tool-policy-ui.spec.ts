@@ -57,7 +57,7 @@ test.describe.serial("Admin UI: tool policies and toolsets", () => {
     const cond = rule.getByTestId("condition-row").last();
     await cond.getByLabel("Parameter").fill("index");
     await cond.getByLabel("Operator").selectOption("regex");
-    await cond.getByLabel("Value").fill("^logs-team-x(-.*)?$");
+    await cond.getByLabel("Value").fill("^logs-team-x(-[A-Za-z0-9_.*-]+)?$");
     await rule.getByLabel(/Denial message/).fill("you may only search logs-team-x-* indices");
 
     // Dry-run the unsaved policy.
@@ -83,7 +83,7 @@ test.describe.serial("Admin UI: tool policies and toolsets", () => {
         pattern: "search_logs",
         effect: "allow",
         users: [ME],
-        conditions: [{ param: "index", op: "regex", value: "^logs-team-x(-.*)?$" }],
+        conditions: [{ param: "index", op: "regex", value: "^logs-team-x(-[A-Za-z0-9_.*-]+)?$" }],
         message: "you may only search logs-team-x-* indices",
       });
 

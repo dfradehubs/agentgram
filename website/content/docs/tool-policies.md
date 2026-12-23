@@ -46,9 +46,17 @@ A condition points at an argument with a dot path (`index`, `filters.env`) and a
 | `regex` / `not_regex` | `value` | the argument matches (or doesn't match) an RE2 regex |
 | `exists` / `not_exists` | — | the argument is present (or absent) |
 
-All conditions in a rule must hold. Regexes are **not anchored for you**: write `^logs-team-x(-.*)?$`,
+All conditions in a rule must hold. Regexes are **not anchored for you**: write `^logs-team-x(-[A-Za-z0-9_.*-]+)?$`,
 not `logs-team-x`. Non-string arguments are compared by their JSON text (`42`, `true`). A missing
 argument makes the positive operators false and the negative ones true.
+
+> **Constrain the whole value.** Many search APIs accept a list in a single string: Elasticsearch and
+> OpenSearch read `logs-team-x-api,logs-billing` as two indices. `prefix`, `startsWith` and a loose
+> `.*` all accept that value. Allow only the characters you expect, as in the regex above, which
+> rejects commas.
+>
+> Prefer `allow` rules with constraints ("allow only if") to restrict access. A `deny` rule with
+> constraints is skipped when the argument is missing or has another shape, so it is easier to avoid.
 
 ### CEL expressions
 
@@ -61,7 +69,7 @@ boolean and can use:
 - `user.email` and `user.groups`
 
 ```cel
-args.index.startsWith('logs-team-x') && size(args.query) < 500
+args.index.matches('^logs-team-x(-[A-Za-z0-9_.*-]+)?$') && size(args.query) < 500
 'sre' in user.groups || args.namespace != 'production'
 ```
 
@@ -83,7 +91,7 @@ policies fail closed.
 2. Click **Add rule**. Set the effect to **Allow**, the tool pattern to `search_logs`, and add
    `team-x` under **Groups**.
 3. Click **Add condition** twice:
-   - `index` · **matches regex** · `^logs-team-x(-.*)?$`
+   - `index` · **matches regex** · `^logs-team-x(-[A-Za-z0-9_.*-]+)?$`
    - `filters.env` · **is one of** · `stg`, `dev`
 4. Optionally add a **Denial message**, such as *"team-x may only search logs-team-x-\* indices in
    stg/dev"*. This is what the caller sees when a call is refused.
@@ -111,20 +119,27 @@ that decided and the caller's identity.
 ## From an MCP client (admin tools)
 
 Editors and admins get `admin_*` tools on the same `/mcp` endpoint, so you can manage policies from
-Claude Code, Cursor or any other client. Write tools take the resource id and a `body`. On update,
-omitting `tool_policy` keeps the stored policy and `{}` clears it.
+Claude Code, Cursor or any other client. Write tools take the resource id and a `body`.
+
+**An update replaces the whole server.** Read it first with `admin_get_mcp_server`, change
+`tool_policy` and send the complete object back: any other field you leave out is reset, including the
+URL and who has access. Credentials come back as `"***"`, and sending that value back keeps the stored
+one. `tool_policy` itself is the exception: omitting it keeps the stored policy, and `{}` clears it.
 
 ```jsonc
 // admin_update_mcp_server
 {
   "id": "logs",
   "body": {
+    "id": "logs", "name": "Logs search", "transport": "http",
+    "url": "https://logs-mcp.example.com/mcp", "allowed_users": ["*"],
+    // ...every other field admin_get_mcp_server returned
     "tool_policy": {
       "rules": [
         {
           "pattern": "search_logs", "effect": "allow", "groups": ["team-x"],
           "conditions": [
-            { "param": "index", "op": "regex", "value": "^logs-team-x(-.*)?$" },
+            { "param": "index", "op": "regex", "value": "^logs-team-x(-[A-Za-z0-9_.*-]+)?$" },
             { "param": "filters.env", "op": "in", "values": ["stg", "dev"] }
           ],
           "message": "team-x may only search logs-team-x-* indices in stg/dev"
@@ -167,7 +182,7 @@ mcp_logs__search_logs(index="logs-payments")  →  error: team-x may only search
 mcp_logs__search_logs(index="logs-team-x-api", filters={env:"stg"})  →  ok
 ```
 
-The same operations are available over REST: `PUT /api/admin/mcp/{id}` with `tool_policy`, and
+The same operations are available over REST: `PUT /api/admin/mcp/{id}` with the complete server, and
 `POST /api/admin/mcp/{id}/tool-policy/evaluate`. Both require the `editor` role.
 
 ## Toolsets

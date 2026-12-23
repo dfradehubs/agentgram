@@ -34,7 +34,7 @@ func TestToolConditionOperators(t *testing.T) {
 		{"not_in", MCPToolCondition{Param: "filters.env", Op: ToolCondNotIn, Values: []string{"prod"}}, true},
 		{"prefix", MCPToolCondition{Param: "index", Op: ToolCondPrefix, Value: "logs-team-x"}, true},
 		{"prefix mismatch", MCPToolCondition{Param: "index", Op: ToolCondPrefix, Value: "metrics"}, false},
-		{"regex", MCPToolCondition{Param: "index", Op: ToolCondRegex, Value: `^logs-team-x(-.*)?$`}, true},
+		{"regex", MCPToolCondition{Param: "index", Op: ToolCondRegex, Value: `^logs-team-x(-[A-Za-z0-9_.*-]+)?$`}, true},
 		{"regex is not implicitly anchored", MCPToolCondition{Param: "index", Op: ToolCondRegex, Value: `team-x`}, true},
 		{"regex on number", MCPToolCondition{Param: "limit", Op: ToolCondRegex, Value: `^\d+$`}, true},
 		{"not_regex", MCPToolCondition{Param: "index", Op: ToolCondNotRegex, Value: `^prod-`}, true},
@@ -95,7 +95,7 @@ func TestToolPolicyValidateConstraints(t *testing.T) {
 
 	ok := &MCPToolPolicy{Rules: []MCPToolRule{{
 		Pattern: "search_logs", Effect: "allow", Groups: []string{"team-x"},
-		Conditions: []MCPToolCondition{{Param: "index", Op: ToolCondRegex, Value: `^logs-team-x(-.*)?$`}},
+		Conditions: []MCPToolCondition{{Param: "index", Op: ToolCondRegex, Value: `^logs-team-x(-[A-Za-z0-9_.*-]+)?$`}},
 		CEL:        "'team-x' in user.groups && size(args.query) < 500",
 		Message:    "team-x may only search logs-team-x-* indices",
 	}}}
@@ -161,7 +161,7 @@ func TestToolCELCostLimit(t *testing.T) {
 func TestToolPolicyConstraintSemantics(t *testing.T) {
 	onlyTeamIndex := MCPToolRule{
 		Pattern: "search_logs", Effect: ToolRuleAllow, Groups: []string{"team-x"},
-		Conditions: []MCPToolCondition{{Param: "index", Op: ToolCondRegex, Value: `^logs-team-x(-.*)?$`}},
+		Conditions: []MCPToolCondition{{Param: "index", Op: ToolCondRegex, Value: `^logs-team-x(-[A-Za-z0-9_.*-]+)?$`}},
 		Message:    "team-x may only search logs-team-x-* indices",
 	}
 	noProdDeletes := MCPToolRule{
@@ -241,7 +241,7 @@ func TestToolPolicyReadOnlyAfterConstraints(t *testing.T) {
 
 func TestToolPolicyJSONShape(t *testing.T) {
 	in := `{"rules":[{"pattern":"search_logs","effect":"allow","groups":["team-x"],
-		"conditions":[{"param":"index","op":"regex","value":"^logs-team-x(-.*)?$"},{"param":"filters.env","op":"in","values":["stg","dev"]}],
+		"conditions":[{"param":"index","op":"regex","value":"^logs-team-x(-[A-Za-z0-9_.*-]+)?$"},{"param":"filters.env","op":"in","values":["stg","dev"]}],
 		"cel":"size(args.query) < 500","message":"team-x may only search logs-team-x-* indices"}]}`
 	var p MCPToolPolicy
 	if err := json.Unmarshal([]byte(in), &p); err != nil {
@@ -253,5 +253,28 @@ func TestToolPolicyJSONShape(t *testing.T) {
 	r := p.Rules[0]
 	if len(r.Conditions) != 2 || r.Conditions[1].Values[1] != "dev" || r.CEL == "" || r.Message == "" {
 		t.Fatalf("decoded rule = %+v", r)
+	}
+}
+
+// The documented "own indices only" regex must not accept a comma-separated
+// index list, which Elasticsearch and OpenSearch read as several indices.
+func TestIndexRegexRejectsLists(t *testing.T) {
+	p := &MCPToolPolicy{Rules: []MCPToolRule{{
+		Pattern: "search_logs", Effect: ToolRuleAllow, Groups: []string{"team-x"},
+		Conditions: []MCPToolCondition{{Param: "index", Op: ToolCondRegex, Value: `^logs-team-x(-[A-Za-z0-9_.*-]+)?$`}},
+	}}}
+	for index, want := range map[string]bool{
+		"logs-team-x":                true,
+		"logs-team-x-api":            true,
+		"logs-team-x-*":              true,
+		"logs-billing":               false,
+		"logs-team-xyz":              false,
+		"logs-team-x-a,logs-billing": false,
+		"logs-team-x-*,*":            false,
+	} {
+		d := p.Decide(ToolRequest{Tool: "search_logs", Email: "u@example.com", Groups: []string{"team-x"}, Args: map[string]interface{}{"index": index}})
+		if d.Allowed != want {
+			t.Errorf("index %q: allowed = %v, want %v", index, d.Allowed, want)
+		}
 	}
 }

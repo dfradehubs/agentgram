@@ -111,7 +111,7 @@ policy**, edited in the admin panel:
 - **Annotation overrides** that correct what the upstream server declares, and are re-published to
   your MCP client.
 - **Argument conditions and CEL**: a rule can look at the call's arguments — e.g. members of
-  `team-x` may call `search_logs` only when `index` matches `^logs-team-x(-.*)?$`. Conditions
+  `team-x` may call `search_logs` only when `index` matches `^logs-team-x(-[A-Za-z0-9_.*-]+)?$`. Conditions
   (`equals`, `in`, `prefix`, `regex`, `exists` and their negations, on any dot path into the
   arguments) or a [CEL](https://cel.dev) expression over `args`, `tool`, `server` and `user`; an
   allow rule with them means "allow only if", and the rule's message is what the caller sees.

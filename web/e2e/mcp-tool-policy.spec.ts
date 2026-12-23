@@ -20,7 +20,7 @@ const policy = {
       pattern: "search_logs",
       effect: "allow",
       users: [ME],
-      conditions: [{ param: "index", op: "regex", value: "^logs-team-x(-.*)?$" }],
+      conditions: [{ param: "index", op: "regex", value: "^logs-team-x(-[A-Za-z0-9_.*-]+)?$" }],
       message: "you may only search logs-team-x-* indices",
     },
     {
@@ -106,7 +106,7 @@ test.describe.serial("MCP tool policies, toolsets and search mode", () => {
     expect(body.tool_policy.rules[0].conditions[0]).toEqual({
       param: "index",
       op: "regex",
-      value: "^logs-team-x(-.*)?$",
+      value: "^logs-team-x(-[A-Za-z0-9_.*-]+)?$",
     });
     expect(body.tool_policy.rules[1].cel).toBe("args.namespace.startsWith('prod')");
   });
@@ -184,7 +184,7 @@ test.describe.serial("MCP tool policies, toolsets and search mode", () => {
           pattern: "search_logs",
           effect: "allow",
           groups: ["team-x"],
-          conditions: [{ param: "index", op: "regex", value: "^logs-team-x(-.*)?$" }],
+          conditions: [{ param: "index", op: "regex", value: "^logs-team-x(-[A-Za-z0-9_.*-]+)?$" }],
           message: "team-x may only search logs-team-x-* indices",
         },
       ],
@@ -263,7 +263,7 @@ test.describe.serial("MCP tool policies, toolsets and search mode", () => {
 
     const got = await mcp.call("admin_get_mcp_server", { id: SERVER });
     expect(got.isError, got.text).toBe(false);
-    expect(got.text).toContain("^logs-team-x(-.*)?$");
+    expect(got.text).toContain("^logs-team-x(-[A-Za-z0-9_.*-]+)?$");
 
     const evald = await mcp.call("admin_evaluate_tool_policy", {
       id: SERVER,
