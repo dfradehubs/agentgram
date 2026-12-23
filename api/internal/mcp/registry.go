@@ -86,6 +86,13 @@ func (s *ServerInfo) config() MCPServerConfig {
 	return s.Config
 }
 
+// GetConfig returns a copy of the server configuration. Other packages must use
+// it instead of Config, which a reload replaces while requests run.
+func (s *ServerInfo) GetConfig() *MCPServerConfig {
+	cfg := s.config()
+	return &cfg
+}
+
 func (s *ServerInfo) toolsStale(ttl time.Duration) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -392,8 +399,8 @@ func (r *Registry) EnsureInitialized(info *ServerInfo, extraHeaders map[string]s
 
 	if !info.Client.IsInitialized() {
 		r.logger.Info("lazy-initializing per-user MCP server",
-			zap.String("id", info.Config.ID),
-			zap.String("url", info.Config.URL))
+			zap.String("id", info.config().ID),
+			zap.String("url", info.config().URL))
 		if err := info.Client.InitializeWithHeaders(ctx, extraHeaders); err != nil {
 			info.mu.Lock()
 			info.Status = "error"
@@ -415,8 +422,8 @@ func (r *Registry) EnsureInitialized(info *ServerInfo, extraHeaders map[string]s
 	info.setTools(tools)
 
 	r.logger.Info("MCP lazy-initialized",
-		zap.String("id", info.Config.ID),
-		zap.String("name", info.Config.Name),
+		zap.String("id", info.config().ID),
+		zap.String("name", info.config().Name),
 		zap.Int("tools", len(tools)))
 
 	return nil
@@ -459,8 +466,8 @@ func (r *Registry) Reconnect(serverID string, extraHeaders map[string]string) (*
 	info.setTools(tools)
 
 	r.logger.Info("MCP reconnected",
-		zap.String("id", info.Config.ID),
-		zap.String("name", info.Config.Name),
+		zap.String("id", info.config().ID),
+		zap.String("name", info.config().Name),
 		zap.Int("tools", len(tools)))
 
 	return info, nil

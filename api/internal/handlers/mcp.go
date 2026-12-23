@@ -99,14 +99,14 @@ func serverToResponse(s *mcp.ServerInfo, userEmail string, userGroups []string) 
 	status, statusErr := s.GetStatus()
 	tools := s.VisibleTools(userEmail, userGroups)
 	return MCPServerResponse{
-		ID:          s.Config.ID,
-		Name:        s.Config.Name,
-		Description: s.Config.Description,
-		Transport:   s.Config.Transport,
+		ID:          s.GetConfig().ID,
+		Name:        s.GetConfig().Name,
+		Description: s.GetConfig().Description,
+		Transport:   s.GetConfig().Transport,
 		Status:      status,
 		StatusError: statusErr,
 		ToolCount:   len(tools),
-		AuthType:    s.Config.AuthType,
+		AuthType:    s.GetConfig().AuthType,
 	}
 }
 
@@ -136,7 +136,7 @@ func (h *MCPHandler) requireUserHeaders(w http.ResponseWriter, ctx context.Conte
 		writeJSONError(w, authErr, http.StatusForbidden)
 		return nil, false
 	}
-	if headers == nil && server.Config.IsPerUser() {
+	if headers == nil && server.GetConfig().IsPerUser() {
 		writeJSONError(w, errNoServerCredential, http.StatusForbidden)
 		return nil, false
 	}
@@ -152,13 +152,13 @@ func (h *MCPHandler) toolCaller(r *http.Request, userEmail string, userGroups []
 		Groups: userGroups,
 		OnDenied: func(server *mcp.ServerInfo, tool string, args map[string]interface{}, reason string) {
 			h.logger.Warn("MCP tool call denied by tool policy",
-				zap.String("server_id", server.Config.ID),
+				zap.String("server_id", server.GetConfig().ID),
 				zap.String("tool", tool),
 				zap.String("user_email", userEmail),
 				zap.String("reason", reason))
 			recordAuditEvent(h.auditRepo, h.auditSettings, &models.AuditEvent{
 				UserEmail: userEmail, UserGroups: userGroups,
-				ResourceType: models.AuditResourceMCP, ResourceID: server.Config.ID, ResourceName: server.Config.Name,
+				ResourceType: models.AuditResourceMCP, ResourceID: server.GetConfig().ID, ResourceName: server.GetConfig().Name,
 				Source: models.AuditSourceWeb, Client: client, SessionID: sessionID,
 				Action: models.AuditActionMCPTool, Prompt: tool,
 				ToolCalls: []models.AuditToolCall{{Name: tool, Arguments: auditArgs(args)}},
@@ -185,11 +185,11 @@ func (h *MCPHandler) ListServers(w http.ResponseWriter, r *http.Request) {
 	for _, s := range servers {
 		if !mcp.HasAccess(s, userEmail, userGroups) {
 			h.logger.Debug("MCP server hidden from user",
-				zap.String("mcp_id", s.Config.ID),
+				zap.String("mcp_id", s.GetConfig().ID),
 				zap.String("user_email", userEmail),
 				zap.Strings("user_groups", userGroups),
-				zap.Strings("allowed_users", s.Config.AllowedUsers),
-				zap.Strings("allowed_groups", s.Config.AllowedGroups))
+				zap.Strings("allowed_users", s.GetConfig().AllowedUsers),
+				zap.Strings("allowed_groups", s.GetConfig().AllowedGroups))
 			continue
 		}
 		accessible = append(accessible, s)
@@ -200,7 +200,7 @@ func (h *MCPHandler) ListServers(w http.ResponseWriter, r *http.Request) {
 	{
 		var wg sync.WaitGroup
 		for _, s := range accessible {
-			if (s.Config.ForwardAuth || s.Config.IsOAuth2() || s.Config.IsBearerPerUser()) && !s.Client.IsInitialized() {
+			if (s.GetConfig().ForwardAuth || s.GetConfig().IsOAuth2() || s.GetConfig().IsBearerPerUser()) && !s.Client.IsInitialized() {
 				wg.Add(1)
 				go func(info *mcp.ServerInfo) {
 					defer wg.Done()
@@ -210,7 +210,7 @@ func (h *MCPHandler) ListServers(w http.ResponseWriter, r *http.Request) {
 					}
 					if err := h.registry.EnsureInitialized(info, headers); err != nil {
 						h.logger.Warn("per-user auth init on ListServers failed",
-							zap.String("server_id", info.Config.ID),
+							zap.String("server_id", info.GetConfig().ID),
 							zap.Error(err))
 					}
 				}(s)
@@ -222,8 +222,8 @@ func (h *MCPHandler) ListServers(w http.ResponseWriter, r *http.Request) {
 	result := make([]MCPServerResponse, 0, len(accessible))
 	for _, s := range accessible {
 		resp := serverToResponse(s, userEmail, userGroups)
-		if s.Config.IsOAuth2() && h.oauth2Mgr != nil && h.mcpRepo != nil {
-			mcpServer, err := h.mcpRepo.Get(r.Context(), s.Config.ID)
+		if s.GetConfig().IsOAuth2() && h.oauth2Mgr != nil && h.mcpRepo != nil {
+			mcpServer, err := h.mcpRepo.Get(r.Context(), s.GetConfig().ID)
 			if err == nil {
 				token, _ := h.oauth2Mgr.GetToken(r.Context(), mcpServer, userEmail)
 				resp.OAuth2Connected = token != nil
@@ -262,7 +262,7 @@ func (h *MCPHandler) ListTools(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if server.Config.IsPerUser() {
+	if server.GetConfig().IsPerUser() {
 		extraHeaders, ok := h.requireUserHeaders(w, r.Context(), server, claims.GetEmail(), claims.GetGroups())
 		if !ok {
 			return
@@ -353,7 +353,7 @@ func (h *MCPHandler) Chat(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if server.Config.IsPerUser() {
+	if server.GetConfig().IsPerUser() {
 		if err := h.registry.EnsureInitialized(server, extraHeaders); err != nil {
 			h.logger.Error("MCP lazy-init failed",
 				zap.String("server_id", serverID),
@@ -412,7 +412,7 @@ func (h *MCPHandler) Chat(w http.ResponseWriter, r *http.Request) {
 	if h.langfuseTracer != nil && h.langfuseTracer.Enabled() {
 		lfTrace = h.langfuseTracer.StartTrace(ctx, "mcp-chat", userEmail, sessionID, map[string]interface{}{
 			"mcp_server_id":   serverID,
-			"mcp_server_name": server.Config.Name,
+			"mcp_server_name": server.GetConfig().Name,
 			"model_id":        req.ModelID,
 			"request_id":      requestID,
 		})
@@ -485,7 +485,7 @@ func (h *MCPHandler) Chat(w http.ResponseWriter, r *http.Request) {
 		event := &models.ChatEvent{
 			ResourceType: "mcp",
 			ResourceID:   serverID,
-			ResourceName: server.Config.Name,
+			ResourceName: server.GetConfig().Name,
 			UserEmail:    userEmail,
 			SessionID:    sessionID,
 			Status:       status,
@@ -512,7 +512,7 @@ func (h *MCPHandler) Chat(w http.ResponseWriter, r *http.Request) {
 			UserGroups:   claims.GetGroups(),
 			ResourceType: models.AuditResourceMCP,
 			ResourceID:   serverID,
-			ResourceName: server.Config.Name,
+			ResourceName: server.GetConfig().Name,
 			Source:       models.AuditSourceWeb,
 			SessionID:    sessionID,
 			Action:       models.AuditActionChat,
@@ -597,7 +597,7 @@ func (h *MCPHandler) ChatMulti(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Lazy-initialize servers that require per-user auth
-		if server.Config.IsPerUser() {
+		if server.GetConfig().IsPerUser() {
 			headers, ok := h.requireUserHeaders(w, r.Context(), server, userEmail, claims.GetGroups())
 			if !ok {
 				return

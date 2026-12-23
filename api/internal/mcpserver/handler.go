@@ -1024,7 +1024,7 @@ func (h *Handler) handleMCPToolCall(w http.ResponseWriter, r *http.Request, req 
 
 	// Lazy-initialize server if needed. Without the caller's own credential the
 	// call would run on the client another user initialized.
-	if server.Config.IsPerUser() {
+	if server.GetConfig().IsPerUser() {
 		if extraHeaders == nil {
 			h.writeJSON(w, http.StatusOK, h.server.MarshalToolResult(req.ID, "No credential for this MCP server is configured for your user.", true))
 			return
@@ -1050,7 +1050,7 @@ func (h *Handler) handleMCPToolCall(w http.ResponseWriter, r *http.Request, req 
 			zap.String("reason", decision.Reason))
 		h.recordAudit(&models.AuditEvent{
 			UserEmail: userEmail, UserGroups: userGroups,
-			ResourceType: models.AuditResourceMCP, ResourceID: serverID, ResourceName: server.Config.Name,
+			ResourceType: models.AuditResourceMCP, ResourceID: serverID, ResourceName: server.GetConfig().Name,
 			Source: models.AuditSourceMCP, Client: r.UserAgent(), SessionID: mcpSessionID,
 			Action: models.AuditActionMCPTool, Prompt: toolName,
 			ToolCalls: []models.AuditToolCall{{Name: toolName, Arguments: string(arguments)}},
@@ -1069,7 +1069,7 @@ func (h *Handler) handleMCPToolCall(w http.ResponseWriter, r *http.Request, req 
 	if h.langfuseTracer != nil && h.langfuseTracer.Enabled() {
 		lfTrace = h.langfuseTracer.StartTrace(r.Context(), "mcp:tool", userEmail, "", map[string]interface{}{
 			"server_id":      serverID,
-			"server_name":    server.Config.Name,
+			"server_name":    server.GetConfig().Name,
 			"tool_name":      toolName,
 			"source":         "mcp",
 			"mcp_session_id": mcpSessionID,
@@ -1175,7 +1175,7 @@ func (h *Handler) handleMCPToolCall(w http.ResponseWriter, r *http.Request, req 
 	argsJSON, _ := json.Marshal(args)
 	h.recordAudit(&models.AuditEvent{
 		UserEmail: userEmail, UserGroups: userGroups,
-		ResourceType: models.AuditResourceMCP, ResourceID: serverID, ResourceName: server.Config.Name,
+		ResourceType: models.AuditResourceMCP, ResourceID: serverID, ResourceName: server.GetConfig().Name,
 		Source: models.AuditSourceMCP, Client: r.UserAgent(), Action: models.AuditActionMCPTool,
 		Prompt: fmt.Sprintf("%s %s", toolName, string(argsJSON)), Response: text, Status: auditStatus,
 		ToolCalls:  []models.AuditToolCall{{Name: toolName, Arguments: string(argsJSON), Result: text}},

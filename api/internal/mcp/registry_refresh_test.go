@@ -210,6 +210,7 @@ func TestAccessChecksDuringReload(t *testing.T) {
 		defer close(done)
 		for i := 0; i < 500; i++ {
 			HasAccess(info, "a@example.com", nil)
+			_ = info.GetConfig().Name
 			if info.ToolAccess("a", nil, "a@example.com", nil).Allowed {
 				t.Error("the policy denies every tool")
 			}

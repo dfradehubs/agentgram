@@ -394,13 +394,13 @@ func buildListAgentsTool() map[string]interface{} {
 // buildMCPServerTool creates an MCP tool definition from an MCP server tool.
 // Tool name format: mcp_{serverID}__{toolName}
 func buildMCPServerTool(server *mcp.ServerInfo, tool mcp.Tool) map[string]interface{} {
-	toolName := fmt.Sprintf("%s%s__%s", mcpToolPrefix, server.Config.ID, tool.Name)
+	toolName := fmt.Sprintf("%s%s__%s", mcpToolPrefix, server.GetConfig().ID, tool.Name)
 
 	description := tool.Description
 	if description == "" {
 		description = tool.Name
 	}
-	description = fmt.Sprintf("[MCP: %s] %s", server.Config.Name, description)
+	description = fmt.Sprintf("[MCP: %s] %s", server.GetConfig().Name, description)
 
 	result := map[string]interface{}{
 		"name":        toolName,
