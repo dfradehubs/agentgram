@@ -1,6 +1,7 @@
 package models
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -86,6 +87,10 @@ func TestToolCELHiddenShapes(t *testing.T) {
 		{"args.n in [5]", map[string]interface{}{"n": "5"}},
 		{"args.ids == []", map[string]interface{}{"ids": "[]"}},
 		{"args.ns == null", map[string]interface{}{"ns": "null"}},
+		{"args.f in [{'a': 1}]", map[string]interface{}{"f": `{"a":1}`}},
+		{"args.n in ['5']", map[string]interface{}{"n": 5.0}},
+		{"args.items.exists(args, has(args.env) && args.env == 'prod')", map[string]interface{}{"items": []interface{}{`{"env":"prod"}`}}},
+		{"args.items.exists(user, has(user.email) && user.email == 'a')", map[string]interface{}{"items": []interface{}{`{"email":"a"}`}}},
 		{"args.ns == null", map[string]interface{}{"ns": []interface{}{nil}}},
 		{"'env' in args.f", map[string]interface{}{"f": []interface{}{`{"env":"prod"}`}}},
 		{"'env' in args.f", map[string]interface{}{"f": []interface{}{[]interface{}{map[string]interface{}{"env": "prod"}}}}},
@@ -112,6 +117,13 @@ func TestToolCELNestedValuesAreBounded(t *testing.T) {
 	for i := range list {
 		list[i] = "v"
 	}
+	object, keys := map[string]interface{}{}, map[string]interface{}{}
+	for i := 0; i < 70_000; i++ {
+		object[fmt.Sprintf("[%d]", i)] = 1.0
+		if i < 4900 {
+			keys[fmt.Sprintf("[%d]", i)] = 1.0
+		}
+	}
 	groups := make([]string, 200)
 	for i := range groups {
 		groups[i] = "g"
@@ -122,9 +134,11 @@ func TestToolCELNestedValuesAreBounded(t *testing.T) {
 		"args.l.exists(x, args.s == x)",
 		"args.l.exists(x, args.l == x)",
 		"args.l.exists(x, x in ['a', 'b'])",
+		"user.groups.exists(g, g in args.m)",
+		"user.groups.exists(g, g in args.k)",
 	} {
 		start := time.Now()
-		_, err := evalCEL(expr, ToolRequest{Args: map[string]interface{}{"s": big, "l": list}, Groups: groups})
+		_, err := evalCEL(expr, ToolRequest{Args: map[string]interface{}{"s": big, "l": list, "m": object, "k": keys}, Groups: groups})
 		if d := time.Since(start); d > time.Second {
 			t.Errorf("%s took %v (%v)", expr, d, err)
 		} else {

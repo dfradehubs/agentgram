@@ -128,30 +128,56 @@ func strictIn(elem, container ref.Val) ref.Val {
 	if in != types.False {
 		return in
 	}
+	if sz, ok := container.(traits.Sizer); ok {
+		if n, ok := sz.Size().(types.Int); ok && n > maxNestedValues {
+			return errNestedValue()
+		}
+	}
 	// Collect elem's nested values once, whatever the size of the container.
 	var hidden nestedValues
-	if s, isString := elem.(types.String); !isCELScalar(elem) || (isString && looksLikeJSONContainer(string(s))) {
+	if mayNest(elem) {
 		if hidden = celNested(elem); hidden.opaque {
 			return errNestedValue()
 		}
 	}
+	decoded := 0
 	it := container.(traits.Iterable).Iterator() // list elements or map keys
 	for it.HasNext() == types.True {
 		candidate := it.Next()
 		if isCELScalar(candidate) && slices.Contains(hidden.texts, celText(candidate)) {
 			return errNestedValue()
 		}
-		if mayHide(candidate, elem) {
-			return errNestedValue()
+		if !mayNest(candidate) {
+			if mayHide(candidate, elem) {
+				return errNestedValue()
+			}
+			continue
+		}
+		if s, ok := candidate.(types.String); ok {
+			if decoded += len(s); decoded > maxNestedJSONBytes {
+				return errNestedValue()
+			}
+		}
+		if !isCELScalar(elem) || !isCELScalar(candidate) {
+			if mayHide(candidate, elem) || mayHide(elem, candidate) {
+				return errNestedValue()
+			}
 		}
 		// 'env' in [{"env": ...}]: a list of objects where an object is expected.
-		if s, isString := candidate.(types.String); !isCELScalar(candidate) || (isString && looksLikeJSONContainer(string(s))) {
-			if in := celNested(candidate); in.opaque || (isCELScalar(elem) && slices.Contains(in.keys, celText(elem))) {
+		if isCELScalar(elem) {
+			in, text := celNested(candidate), celText(elem)
+			if in.opaque || slices.Contains(in.texts, text) || slices.Contains(in.keys, text) {
 				return errNestedValue()
 			}
 		}
 	}
 	return in
+}
+
+// mayNest reports whether v is a list, an object or a string that looks like one.
+func mayNest(v ref.Val) bool {
+	s, isString := v.(types.String)
+	return !isCELScalar(v) || (isString && looksLikeJSONContainer(string(s)))
 }
 
 // strictText wraps a string predicate. Lists and objects already fail with "no
@@ -210,12 +236,25 @@ func (c *toolCEL) checkGuards(args map[string]interface{}) error {
 
 // hasGuards collects what the expression tests with has().
 func hasGuards(a *cel.Ast) (guards [][]string, fields []string) {
+	shadowed := false // a comprehension variable is named args or user
+	ast.PreOrderVisit(a.NativeRep().Expr(), ast.NewExprVisitor(func(e ast.Expr) {
+		if e.Kind() == ast.ComprehensionKind {
+			c := e.AsComprehension()
+			for _, name := range []string{c.IterVar(), c.IterVar2(), c.AccuVar()} {
+				shadowed = shadowed || name == "args" || name == "user"
+			}
+		}
+	}))
 	ast.PreOrderVisit(a.NativeRep().Expr(), ast.NewExprVisitor(func(e ast.Expr) {
 		if e.Kind() == ast.SelectKind && e.AsSelect().IsTestOnly() {
-			if path, ok := argsPath(e); ok && len(path) > 0 {
+			path, isArg := argsPath(e)
+			if isArg {
 				guards = append(guards, path)
-			} else if op := e.AsSelect().Operand(); op.Kind() != ast.IdentKind || op.AsIdent() != "user" {
-				// The caller has no say in user, unlike comprehension variables.
+			}
+			// The caller has no say in user, unlike comprehension variables.
+			op := e.AsSelect().Operand()
+			isUser := op.Kind() == ast.IdentKind && op.AsIdent() == "user"
+			if shadowed || (!isArg && !isUser) {
 				fields = append(fields, e.AsSelect().FieldName())
 			}
 		}
