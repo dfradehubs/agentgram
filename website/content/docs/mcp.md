@@ -120,6 +120,8 @@ policy**, edited in the admin panel:
 The policy applies to `tools/list` and to every call — over MCP and in the web chat — and each denial
 lands in the audit log.
 
+Step-by-step walkthrough, from the console and from the admin tools: [Tool policies & toolsets](../tool-policies/).
+
 ## Hundreds of tools? Search instead of listing
 
 Add `?mode=search` to the URL (or send `X-Agentgram-Tool-Mode: search`) and the server exposes just
