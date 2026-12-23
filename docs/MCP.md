@@ -315,7 +315,9 @@ search their own indices:
   allow and deny rules alike (fail closed): e.g. `args.region == 'eu'` when the
   call has no `region`. Guard optional arguments with `has(args.region)`. A
   comparison that doesn't match while the value is nested in the argument
-  (`args.env == 'prod'` with `["prod"]`) is an error too.
+  (`args.env == 'prod'` with `["prod"]`), or has the same text in another type
+  (`args.force == true` with `"true"`), is an error too. So is one against an
+  argument too large to inspect: over 5,000 values, or a JSON string over 64 KB.
 - **`message`** — what the caller is told when the rule denies a call (the model
   in the web chat, or the MCP client as an `isError` result).
 

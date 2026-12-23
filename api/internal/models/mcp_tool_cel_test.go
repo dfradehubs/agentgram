@@ -1,6 +1,10 @@
 package models
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"time"
+)
 
 // A CEL rule must not be skipped, nor a negated one pass, because the caller
 // wrapped the compared value in a list, an object or a JSON string.
@@ -9,7 +13,10 @@ func TestToolCELNestedValues(t *testing.T) {
 		plain  = `{"env":"prod","f":{"env":"prod"}}`
 		list   = `{"env":["prod"],"f":{"env":["dev","prod"]}}`
 		object = `{"env":{"eq":"prod"},"f":[{"env":"prod"}]}`
-		text   = `{"env":"[\"prod\"]","f":"{\"env\":\"prod\"}"}`
+		// Valid JSON for Python and JavaScript, not for encoding/json.
+		lenient = `{"env":"[\"prod\",1e999,NaN,-Infinity]","f":"{\"env\":\"prod\",\"x\":1e999}"}`
+		escaped = `{"env":"[\"\\u0070rod\"]","f":"{\"\\u0065nv\":\"prod\"}"}`
+		text    = `{"env":"[\"prod\"]","f":"{\"env\":\"prod\"}"}`
 	)
 	for _, expr := range []string{
 		"args.env == 'prod'",
@@ -25,7 +32,7 @@ func TestToolCELNestedValues(t *testing.T) {
 		"has(args['f'].env) && args.f.env == 'prod'",
 		"tool == 'search' && args.env == 'prod'",
 	} {
-		for _, a := range []string{plain, list, object, text} {
+		for _, a := range []string{plain, list, object, text, lenient, escaped} {
 			req := ToolRequest{Tool: "search", Args: args(t, a)}
 			deny := &MCPToolPolicy{Rules: []MCPToolRule{{Pattern: "*", Effect: ToolRuleDeny, CEL: expr}}}
 			if err := deny.Validate(); err != nil {
@@ -62,6 +69,62 @@ func TestToolCELNestedValues(t *testing.T) {
 	} {
 		if got, err := evalCEL(expr, req); err != nil || got != want {
 			t.Errorf("%s = %v, %v; want %v", expr, got, err, want)
+		}
+	}
+}
+
+func TestToolCELHiddenShapes(t *testing.T) {
+	deep := strings.Repeat("[", 20000) + strings.Repeat("]", 20000)
+	for _, tc := range []struct {
+		expr string
+		args map[string]interface{}
+	}{
+		{"args.q.contains('script')", map[string]interface{}{"q": `{"\u0073cript":{}}`}},
+		{"args.q.matches('^script$')", map[string]interface{}{"q": `{"\u0073cript":{}}`}},
+		{"args.force == true", map[string]interface{}{"force": "True"}},
+		{"args.n == 5", map[string]interface{}{"n": "5.0"}},
+		{"args.n in [5]", map[string]interface{}{"n": "5"}},
+		{"args.ids == []", map[string]interface{}{"ids": "[]"}},
+		{"args.envs == ['prod']", map[string]interface{}{"envs": `["prod"]`}},
+		{"'env' in args.f && args.f.env == 'prod'", map[string]interface{}{"f": []interface{}{map[string]interface{}{"env": "prod"}}}},
+		{"args.items.exists(i, has(i.env) && i.env == 'prod')", map[string]interface{}{"items": []interface{}{`{"env":"prod"}`}}},
+		{"args.env == 'prod'", map[string]interface{}{"env": `["prod",` + deep + `]`}},
+		{"has(args.f.env) && args.f.env == 'prod'", map[string]interface{}{"f": `{"env":"prod","x":` + deep + `}`}},
+	} {
+		p := &MCPToolPolicy{Rules: []MCPToolRule{{Pattern: "*", Effect: ToolRuleDeny, CEL: tc.expr}}}
+		if err := p.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		if p.Decide(ToolRequest{Tool: "x", Args: tc.args}).Allowed {
+			t.Errorf("deny when %s was skipped", tc.expr)
+		}
+	}
+}
+
+// Looking for nested values must not defeat the evaluation timeout.
+func TestToolCELNestedValuesAreBounded(t *testing.T) {
+	big := "[" + strings.Repeat("1,", 490_000) + "1]"
+	list := make([]interface{}, 200_000)
+	for i := range list {
+		list[i] = "v"
+	}
+	groups := make([]string, 200)
+	for i := range groups {
+		groups[i] = "g"
+	}
+	for _, expr := range []string{
+		"args.s == 'x'",
+		"user.groups.exists(g, args.s.startsWith('logs-' + g))",
+		"args.l.exists(x, args.s == x)",
+		"args.l.exists(x, args.l == x)",
+		"args.l.exists(x, x in ['a', 'b'])",
+	} {
+		start := time.Now()
+		_, err := evalCEL(expr, ToolRequest{Args: map[string]interface{}{"s": big, "l": list}, Groups: groups})
+		if d := time.Since(start); d > time.Second {
+			t.Errorf("%s took %v (%v)", expr, d, err)
+		} else {
+			t.Logf("%s took %v (%v)", expr, d, err)
 		}
 	}
 }

@@ -306,6 +306,8 @@ func TestToolConditionsNestedValues(t *testing.T) {
 		{"deny equals, JSON string inside a list", ToolRuleDeny, ToolCondEquals, `{"filters":{"env":["[\"prod\"]"]}}`, false},
 		{"allow not_equals, JSON list in a string", ToolRuleAllow, ToolCondNotEquals, `{"filters":{"env":"[\"prod\"]"}}`, false},
 		{"allow not_regex, JSON object in a string", ToolRuleAllow, ToolCondNotRegex, `{"filters":"{\"env\":\"prod\"}"}`, false},
+		{"deny equals, JSON only other parsers accept", ToolRuleDeny, ToolCondEquals, `{"filters":{"env":"[\"prod\",1e999,NaN]"}}`, false},
+		{"deny regex, escaped key in a JSON string", ToolRuleDeny, ToolCondRegex, `{"filters":{"env":"{\"\\u0070rod\":1}"}}`, false},
 		{"deny equals, text that is not JSON", ToolRuleDeny, ToolCondEquals, `{"filters":{"env":"[prod"}}`, true},
 		{"allow equals, list", ToolRuleAllow, ToolCondEquals, `{"filters":{"env":["prod"]}}`, false},
 	} {

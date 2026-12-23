@@ -85,6 +85,12 @@ failing at call time. At call time they run with a cost limit and a 50 ms timeou
 can't be evaluated (for example, it reads an argument the call didn't send), the call is **denied**:
 policies fail closed.
 
+A comparison that doesn't match is also treated as an error when the argument might hide the value:
+
+- The value is nested in a list, an object or JSON inside a string: `args.env == 'prod'` with `["prod"]`.
+- The types differ but the text is the same: `args.force == true` with `"true"`.
+- The argument is too large to inspect in full: more than 5,000 values, or a JSON string over 64 KB.
+
 ### Read-only callers and annotation overrides
 
 - **Read-only callers**: users or groups that only get tools the upstream marks with

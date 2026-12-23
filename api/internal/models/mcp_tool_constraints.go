@@ -123,69 +123,17 @@ func lookupPath(args map[string]interface{}, path []string) (interface{}, bool) 
 // argText is the text a condition compares: strings as-is, anything else as
 // its JSON encoding (42, true, ["a"]).
 func argText(v interface{}) string {
-	if s, ok := v.(string); ok {
-		return s
+	switch x := v.(type) {
+	case string:
+		return x
+	case json.Number:
+		return argText(numberValue(x))
 	}
 	b, err := json.Marshal(v)
 	if err != nil {
 		return fmt.Sprint(v)
 	}
 	return string(b)
-}
-
-// nestedTexts collects every scalar the upstream could read at a dot path when
-// the caller sends lists or objects where the policy expects a scalar: the
-// leaves of the value itself, and values reached through lists on the way. A
-// string holding a JSON list or object is walked too, because some upstreams
-// (FastMCP among them) decode it before running the tool.
-func nestedTexts(v interface{}, path []string) []string {
-	var out []string
-	var walk func(v interface{}, path []string, nested bool, decodes int)
-	walk = func(v interface{}, path []string, nested bool, decodes int) {
-		switch x := v.(type) {
-		case []interface{}:
-			for _, e := range x {
-				walk(e, path, true, decodes)
-			}
-		case map[string]interface{}:
-			if len(path) > 0 {
-				if e, ok := x[path[0]]; ok {
-					walk(e, path[1:], nested, decodes)
-				}
-				return
-			}
-			for _, e := range x {
-				walk(e, nil, true, decodes)
-			}
-		default:
-			if len(path) == 0 && nested {
-				out = append(out, argText(v))
-			}
-			if s, ok := v.(string); ok && decodes > 0 {
-				if decoded, ok := decodeJSONContainer(s); ok {
-					walk(decoded, path, true, decodes-1)
-				}
-			}
-		}
-	}
-	walk(v, path, false, maxNestedJSONDecodes)
-	return out
-}
-
-// maxNestedJSONDecodes bounds how many levels of JSON-in-a-string are decoded.
-const maxNestedJSONDecodes = 3
-
-// decodeJSONContainer parses s when it is a JSON list or object.
-func decodeJSONContainer(s string) (interface{}, bool) {
-	s = strings.TrimSpace(s)
-	if s == "" || (s[0] != '[' && s[0] != '{') {
-		return nil, false
-	}
-	var v interface{}
-	if err := json.Unmarshal([]byte(s), &v); err != nil {
-		return nil, false
-	}
-	return v, true
 }
 
 // holds evaluates one condition for a rule with the given effect. A missing
@@ -199,13 +147,17 @@ func decodeJSONContainer(s string) (interface{}, bool) {
 func (c MCPToolCondition) holds(args map[string]interface{}, effect string) bool {
 	param := strings.TrimSpace(c.Param)
 	v, found := lookupParam(args, param)
-	nested := nestedTexts(args, strings.Split(param, "."))
+	in := nestedIn(args, strings.Split(param, "."), nestedLimits{})
+	nested := in.texts
+	if c.Op == ToolCondPrefix || c.Op == ToolCondRegex || c.Op == ToolCondNotRegex {
+		nested = append(nested, in.jsonTexts...)
+	}
 	deny := effect == ToolRuleDeny
 	switch c.Op {
 	case ToolCondExists:
-		return found || (deny && len(nested) > 0)
+		return found || (deny && (in.opaque || len(nested) > 0))
 	case ToolCondNotExists:
-		return !found && (deny || len(nested) == 0)
+		return !found && (deny || (!in.opaque && len(nested) == 0))
 	}
 
 	negative := c.Op == ToolCondNotEquals || c.Op == ToolCondNotIn || c.Op == ToolCondNotRegex
@@ -215,9 +167,9 @@ func (c MCPToolCondition) holds(args map[string]interface{}, effect string) bool
 	}
 	switch {
 	case deny:
-		return direct || slices.ContainsFunc(nested, c.matches)
+		return direct || in.opaque || slices.ContainsFunc(nested, c.matches)
 	case negative:
-		return direct && !slices.ContainsFunc(nested, func(s string) bool { return !c.matches(s) })
+		return direct && !in.opaque && !slices.ContainsFunc(nested, func(s string) bool { return !c.matches(s) })
 	default:
 		return direct
 	}
@@ -356,13 +308,14 @@ func CompileToolCEL(expr string) (*toolCEL, error) {
 		}
 		prg, err := env.Program(ast,
 			cel.CostLimit(toolCELCostLimit),
-			cel.InterruptCheckFrequency(100),
+			cel.InterruptCheckFrequency(10),
 			cel.CustomDecoratorV2(strictCELCall),
 		)
 		if err != nil {
 			return nil, err
 		}
-		return &toolCEL{prg: prg, guards: hasGuards(ast)}, nil
+		guards, fields := hasGuards(ast)
+		return &toolCEL{prg: prg, guards: guards, fields: fields}, nil
 	})
 }
 
