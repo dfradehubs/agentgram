@@ -69,7 +69,7 @@ func (h *AdminToolsetsHandler) ListToolsets(w http.ResponseWriter, r *http.Reque
 func (h *AdminToolsetsHandler) GetToolset(w http.ResponseWriter, r *http.Request) {
 	t, err := h.repo.Get(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
-		http.Error(w, `{"error":"toolset not found"}`, http.StatusNotFound)
+		h.repoError(w, "get", err)
 		return
 	}
 	writeAdminJSON(w, http.StatusOK, t)
@@ -85,6 +85,7 @@ func (h *AdminToolsetsHandler) GetToolset(w http.ResponseWriter, r *http.Request
 // @Param body body AdminToolsetRequest true "Toolset"
 // @Success 201 {object} models.Toolset
 // @Failure 400 {object} map[string]string
+// @Failure 409 {object} map[string]string
 // @Security BearerAuth
 // @Router /api/admin/toolsets [post]
 func (h *AdminToolsetsHandler) CreateToolset(w http.ResponseWriter, r *http.Request) {
@@ -99,8 +100,7 @@ func (h *AdminToolsetsHandler) CreateToolset(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if err := h.repo.Create(r.Context(), t); err != nil {
-		h.logger.Error("create toolset failed", zap.Error(err))
-		http.Error(w, `{"error":"failed to create toolset"}`, http.StatusInternalServerError)
+		h.repoError(w, "create", err)
 		return
 	}
 	h.audit(r, "create", t.ID)
@@ -132,12 +132,7 @@ func (h *AdminToolsetsHandler) UpdateToolset(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if err := h.repo.Update(r.Context(), t); err != nil {
-		if errors.Is(err, repository.ErrNotFound) {
-			http.Error(w, `{"error":"toolset not found"}`, http.StatusNotFound)
-			return
-		}
-		h.logger.Error("update toolset failed", zap.Error(err))
-		http.Error(w, `{"error":"failed to update toolset"}`, http.StatusInternalServerError)
+		h.repoError(w, "update", err)
 		return
 	}
 	h.audit(r, "update", t.ID)
@@ -157,11 +152,25 @@ func (h *AdminToolsetsHandler) UpdateToolset(w http.ResponseWriter, r *http.Requ
 func (h *AdminToolsetsHandler) DeleteToolset(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if err := h.repo.Delete(r.Context(), id); err != nil {
-		http.Error(w, `{"error":"toolset not found"}`, http.StatusNotFound)
+		h.repoError(w, "delete", err)
 		return
 	}
 	h.audit(r, "delete", id)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// repoError maps a repository error: only a missing row is a 404 and only a
+// duplicate id is a 409; anything else is ours and is logged.
+func (h *AdminToolsetsHandler) repoError(w http.ResponseWriter, op string, err error) {
+	switch {
+	case errors.Is(err, repository.ErrNotFound):
+		http.Error(w, `{"error":"toolset not found"}`, http.StatusNotFound)
+	case errors.Is(err, repository.ErrAlreadyExists):
+		http.Error(w, `{"error":"a toolset with this id already exists"}`, http.StatusConflict)
+	default:
+		h.logger.Error(op+" toolset failed", zap.Error(err))
+		http.Error(w, fmt.Sprintf(`{"error":"failed to %s toolset"}`, op), http.StatusInternalServerError)
+	}
 }
 
 func (h *AdminToolsetsHandler) audit(r *http.Request, action, id string) {

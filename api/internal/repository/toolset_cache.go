@@ -20,6 +20,7 @@ type CachedToolsetRepository struct {
 
 	mu      sync.Mutex
 	entries map[string]toolsetCacheEntry
+	gen     uint64 // bumped by every write, so an older read is not cached
 }
 
 type toolsetCacheEntry struct {
@@ -39,6 +40,7 @@ func NewCachedToolsetRepository(inner ToolsetRepository, ttl time.Duration) *Cac
 func (c *CachedToolsetRepository) Get(ctx context.Context, id string) (*models.Toolset, error) {
 	c.mu.Lock()
 	e, ok := c.entries[id]
+	gen := c.gen
 	c.mu.Unlock()
 	if ok && c.now().Before(e.expires) {
 		if e.toolset == nil {
@@ -51,19 +53,24 @@ func (c *CachedToolsetRepository) Get(ctx context.Context, id string) (*models.T
 	t, err := c.inner.Get(ctx, id)
 	switch {
 	case errors.Is(err, ErrNotFound) || (err == nil && t == nil):
-		c.store(id, nil)
+		c.store(id, nil, gen)
 		return nil, ErrNotFound
 	case err != nil:
 		return nil, err
 	}
-	c.store(id, t)
+	c.store(id, t, gen)
 	cp := *t
 	return &cp, nil
 }
 
-func (c *CachedToolsetRepository) store(id string, t *models.Toolset) {
+// store caches a lookup result, unless a write went through since the lookup
+// started (gen): the result may predate it.
+func (c *CachedToolsetRepository) store(id string, t *models.Toolset, gen uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if gen != c.gen {
+		return
+	}
 	if len(c.entries) >= maxToolsetCacheEntries {
 		c.entries = map[string]toolsetCacheEntry{}
 	}
@@ -78,6 +85,7 @@ func (c *CachedToolsetRepository) store(id string, t *models.Toolset) {
 func (c *CachedToolsetRepository) invalidate(id string) {
 	c.mu.Lock()
 	delete(c.entries, id)
+	c.gen++
 	c.mu.Unlock()
 }
 

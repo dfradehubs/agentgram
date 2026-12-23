@@ -412,3 +412,23 @@ func TestToolViewIsPerRequest(t *testing.T) {
 		t.Fatalf("a later request without ?mode must get the full list, got %v", got)
 	}
 }
+
+// The first call on a replica reaches a per-user server before its tools are
+// listed: a read-only caller must still be allowed its read-only tools.
+func TestReadOnlyCallerFirstCallOnPerUserServer(t *testing.T) {
+	for tool, want := range map[string]string{"list_pods": "done: list_pods", "delete_pod": "Access denied to this tool"} {
+		t.Run(tool, func(t *testing.T) {
+			kube := newKubeMCP(t)
+			server := forwardAuthServer(kube.url)
+			server.ToolPolicy = &models.MCPToolPolicy{ReadOnlyGroups: []string{"viewers"}}
+			h := newPodWithServer(t, server)
+			req := callerRequest("/mcp", callBody("mcp_kube__"+tool, `{}`), "v@example.com", "viewers")
+			req = req.WithContext(context.WithValue(req.Context(), middleware.AuthHeaderContextKey, "Bearer user-jwt"))
+			rec := httptest.NewRecorder()
+			h.HandleMCP(rec, req)
+			if !strings.Contains(rec.Body.String(), want) {
+				t.Fatalf("got %s, want %q", rec.Body, want)
+			}
+		})
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/dfradehubs/agentgram-api/internal/models"
@@ -23,11 +24,16 @@ func NewToolsetRepository(pool *pgxpool.Pool) *ToolsetRepository {
 	return &ToolsetRepository{pool: pool}
 }
 
+// Create inserts t and fills in its timestamps.
 func (r *ToolsetRepository) Create(ctx context.Context, t *models.Toolset) error {
 	tools, _ := json.Marshal(t.Tools)
-	_, err := r.pool.Exec(ctx,
-		`INSERT INTO toolsets (id, name, description, tools) VALUES ($1,$2,$3,$4)`,
-		t.ID, t.Name, t.Description, tools)
+	err := r.pool.QueryRow(ctx,
+		`INSERT INTO toolsets (id, name, description, tools) VALUES ($1,$2,$3,$4) RETURNING created_at, updated_at`,
+		t.ID, t.Name, t.Description, tools).Scan(&t.CreatedAt, &t.UpdatedAt)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation
+		return repository.ErrAlreadyExists
+	}
 	if err != nil {
 		return fmt.Errorf("insert toolset: %w", err)
 	}
@@ -65,16 +71,17 @@ func (r *ToolsetRepository) List(ctx context.Context) ([]*models.Toolset, error)
 	return out, rows.Err()
 }
 
+// Update replaces the stored toolset and fills in t's timestamps.
 func (r *ToolsetRepository) Update(ctx context.Context, t *models.Toolset) error {
 	tools, _ := json.Marshal(t.Tools)
-	tag, err := r.pool.Exec(ctx,
-		`UPDATE toolsets SET name=$2, description=$3, tools=$4, updated_at=NOW() WHERE id=$1`,
-		t.ID, t.Name, t.Description, tools)
+	err := r.pool.QueryRow(ctx,
+		`UPDATE toolsets SET name=$2, description=$3, tools=$4, updated_at=NOW() WHERE id=$1 RETURNING created_at, updated_at`,
+		t.ID, t.Name, t.Description, tools).Scan(&t.CreatedAt, &t.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return repository.ErrNotFound
+	}
 	if err != nil {
 		return fmt.Errorf("update toolset: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return repository.ErrNotFound
 	}
 	return nil
 }

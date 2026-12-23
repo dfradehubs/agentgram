@@ -50,13 +50,19 @@ All conditions in a rule must hold. Regexes are **not anchored for you**: write 
 not `logs-team-x`. Non-string arguments are compared by their JSON text (`42`, `true`). A missing
 argument makes the positive operators false and the negative ones true.
 
+Lists and objects can't be used to get past a rule: a `deny` rule also matches if any value nested in
+the argument does (`["prod"]`, `{"eq": "prod"}`), and a negative operator in an `allow` rule must hold
+for every nested value. Positive operators in an `allow` rule only look at the argument itself, so a
+list doesn't pass where the policy expects a string.
+
 > **Constrain the whole value.** Many search APIs accept a list in a single string: Elasticsearch and
 > OpenSearch read `logs-team-x-api,logs-billing` as two indices. `prefix`, `startsWith` and a loose
 > `.*` all accept that value. Allow only the characters you expect, as in the regex above, which
 > rejects commas.
 >
 > Prefer `allow` rules with constraints ("allow only if") to restrict access. A `deny` rule with
-> constraints is skipped when the argument is missing or has another shape, so it is easier to avoid.
+> constraints is skipped when the argument is missing, so it is easier to avoid. CEL expressions see
+> the raw arguments: check `type(args.index) == string` when a caller could send a list.
 
 ### CEL expressions
 

@@ -97,3 +97,33 @@ func TestCachedToolsetRepository(t *testing.T) {
 		t.Fatal("cache returned a shared pointer")
 	}
 }
+
+// racingToolsets runs during between reading the row and returning it.
+type racingToolsets struct {
+	countingToolsets
+	during func()
+}
+
+func (r *racingToolsets) Get(ctx context.Context, id string) (*models.Toolset, error) {
+	t, err := r.countingToolsets.Get(ctx, id)
+	if f := r.during; f != nil {
+		r.during = nil
+		f()
+	}
+	return t, err
+}
+
+// A lookup that started before a write must not cache what it read.
+func TestCachedToolsetRepository_StaleReadIsNotCached(t *testing.T) {
+	ctx := context.Background()
+	inner := &racingToolsets{countingToolsets: countingToolsets{toolset: &models.Toolset{ID: "obs", Name: "old"}}}
+	c := NewCachedToolsetRepository(inner, time.Minute)
+	inner.during = func() {
+		inner.toolset = nil
+		_ = c.Delete(ctx, "obs")
+	}
+	_, _ = c.Get(ctx, "obs")
+	if ts, err := c.Get(ctx, "obs"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a deleted toolset came back from the cache: %v %v", ts, err)
+	}
+}

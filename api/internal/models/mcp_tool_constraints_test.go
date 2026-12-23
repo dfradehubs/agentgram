@@ -59,7 +59,7 @@ func TestToolConditionOperators(t *testing.T) {
 			if err := validateCondition(tc.c); err != nil {
 				t.Fatalf("validate: %v", err)
 			}
-			if got := tc.c.holds(a); got != tc.want {
+			if got := tc.c.holds(a, ToolRuleAllow); got != tc.want {
 				t.Fatalf("holds = %v, want %v", got, tc.want)
 			}
 		})
@@ -276,5 +276,38 @@ func TestIndexRegexRejectsLists(t *testing.T) {
 		if d.Allowed != want {
 			t.Errorf("index %q: allowed = %v, want %v", index, d.Allowed, want)
 		}
+	}
+}
+
+// Wrapping a value in a list or object must not get a call past a rule.
+func TestToolConditionsNestedValues(t *testing.T) {
+	prod := func(op string) MCPToolCondition {
+		return MCPToolCondition{Param: "filters.env", Op: op, Value: "prod", Values: []string{"prod"}}
+	}
+	for _, tc := range []struct {
+		name, effect, op, args string
+		allowed                bool
+	}{
+		{"deny equals, scalar", ToolRuleDeny, ToolCondEquals, `{"filters":{"env":"prod"}}`, false},
+		{"deny equals, list", ToolRuleDeny, ToolCondEquals, `{"filters":{"env":["dev","prod"]}}`, false},
+		{"deny equals, object", ToolRuleDeny, ToolCondEquals, `{"filters":{"env":{"eq":"prod"}}}`, false},
+		{"deny equals, list on the path", ToolRuleDeny, ToolCondEquals, `{"filters":[{"env":"prod"}]}`, false},
+		{"deny in, list", ToolRuleDeny, ToolCondIn, `{"filters":{"env":["prod"]}}`, false},
+		{"deny regex, nested list", ToolRuleDeny, ToolCondRegex, `{"filters":{"env":[["prod"]]}}`, false},
+		{"deny exists, list on the path", ToolRuleDeny, ToolCondExists, `{"filters":[{"env":"dev"}]}`, false},
+		{"deny equals, other list", ToolRuleDeny, ToolCondEquals, `{"filters":{"env":["dev"]}}`, true},
+		{"deny not_equals, list with the only good value", ToolRuleDeny, ToolCondNotEquals, `{"filters":{"env":["prod"]}}`, false},
+		{"allow not_equals, list", ToolRuleAllow, ToolCondNotEquals, `{"filters":{"env":["dev","prod"]}}`, false},
+		{"allow not_in, list on the path", ToolRuleAllow, ToolCondNotIn, `{"filters":[{"env":"prod"}]}`, false},
+		{"allow not_regex, other list", ToolRuleAllow, ToolCondNotRegex, `{"filters":{"env":["dev"]}}`, true},
+		{"allow not_exists, list on the path", ToolRuleAllow, ToolCondNotExists, `{"filters":[{"env":"dev"}]}`, false},
+		{"allow equals, list", ToolRuleAllow, ToolCondEquals, `{"filters":{"env":["prod"]}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &MCPToolPolicy{Rules: []MCPToolRule{{Pattern: "*", Effect: tc.effect, Conditions: []MCPToolCondition{prod(tc.op)}}}}
+			if d := p.Decide(ToolRequest{Tool: "search", Args: args(t, tc.args)}); d.Allowed != tc.allowed {
+				t.Fatalf("allowed = %v, want %v (%s)", d.Allowed, tc.allowed, d.Reason)
+			}
+		})
 	}
 }

@@ -1016,30 +1016,6 @@ func (h *Handler) handleMCPToolCall(w http.ResponseWriter, r *http.Request, req 
 		}
 	}
 
-	// The server's tool policy: a tool hidden from tools/list must not be
-	// callable by name either, and argument constraints apply to the call.
-	if decision := server.ToolAccess(toolName, args, userEmail, userGroups); !decision.Allowed {
-		h.logger.Warn("MCP tool call denied by tool policy",
-			zap.String("server_id", serverID),
-			zap.String("tool", toolName),
-			zap.String("user_email", userEmail),
-			zap.String("reason", decision.Reason))
-		h.recordAudit(&models.AuditEvent{
-			UserEmail: userEmail, UserGroups: userGroups,
-			ResourceType: models.AuditResourceMCP, ResourceID: serverID, ResourceName: server.Config.Name,
-			Source: models.AuditSourceMCP, Client: r.UserAgent(), SessionID: mcpSessionID,
-			Action: models.AuditActionMCPTool, Prompt: toolName,
-			ToolCalls: []models.AuditToolCall{{Name: toolName, Arguments: string(arguments)}},
-			Status:    models.AuditStatusDenied, ErrorType: models.AuditErrorToolPolicy, ErrorMsg: decision.Reason,
-		})
-		text := "Access denied to this tool"
-		if msg := decision.CallerReason(); msg != "" {
-			text += ": " + msg
-		}
-		h.writeJSON(w, http.StatusOK, h.server.MarshalToolResult(req.ID, text, true))
-		return
-	}
-
 	extraHeaders, consentRequired := h.userHeaders.Resolve(r.Context(), server, userEmail, userGroups)
 	if consentRequired {
 		h.writeJSON(w, http.StatusOK, h.server.MarshalToolResult(req.ID, "OAuth2 authorization required. Please connect via the Agentgram web UI first.", true))
@@ -1060,6 +1036,32 @@ func (h *Handler) handleMCPToolCall(w http.ResponseWriter, r *http.Request, req 
 			h.writeJSON(w, http.StatusOK, h.server.MarshalToolResult(req.ID, "MCP server initialization failed", true))
 			return
 		}
+	}
+
+	// The server's tool policy: a tool hidden from tools/list must not be
+	// callable by name either, and argument constraints apply to the call. It
+	// runs after the lazy initialization because the read-only check needs the
+	// upstream readOnlyHint, which is unknown until the tools are listed.
+	if decision := server.ToolAccess(toolName, args, userEmail, userGroups); !decision.Allowed {
+		h.logger.Warn("MCP tool call denied by tool policy",
+			zap.String("server_id", serverID),
+			zap.String("tool", toolName),
+			zap.String("user_email", userEmail),
+			zap.String("reason", decision.Reason))
+		h.recordAudit(&models.AuditEvent{
+			UserEmail: userEmail, UserGroups: userGroups,
+			ResourceType: models.AuditResourceMCP, ResourceID: serverID, ResourceName: server.Config.Name,
+			Source: models.AuditSourceMCP, Client: r.UserAgent(), SessionID: mcpSessionID,
+			Action: models.AuditActionMCPTool, Prompt: toolName,
+			ToolCalls: []models.AuditToolCall{{Name: toolName, Arguments: string(arguments)}},
+			Status:    models.AuditStatusDenied, ErrorType: models.AuditErrorToolPolicy, ErrorMsg: decision.Reason,
+		})
+		text := "Access denied to this tool"
+		if msg := decision.CallerReason(); msg != "" {
+			text += ": " + msg
+		}
+		h.writeJSON(w, http.StatusOK, h.server.MarshalToolResult(req.ID, text, true))
+		return
 	}
 
 	// Start Langfuse trace for the MCP tool call

@@ -143,3 +143,29 @@ func TestWebChatMulti_ToolPolicyFiltersPerServerAndCaller(t *testing.T) {
 		})
 	}
 }
+
+// A tool hidden by policy is refused and audited in the multi-server chat too.
+func TestWebChatMulti_HiddenToolIsAudited(t *testing.T) {
+	up, srv := newRecordingMCP(t)
+	_, srvB := newRecordingMCP(t)
+	h := newCredHandler(t, policyServer(srv.URL),
+		&models.MCPServer{ID: "srv-b", Name: "srv-b", Transport: "http", URL: srvB.URL, AuthType: models.MCPAuthNone, AllowedUsers: []string{"*"}})
+	sink := &auditCollector{}
+	h.SetAudit(sink, nil)
+	provider := &namedToolProvider{name: "srv-a__whoami"}
+	h.orchestrator.SetProviderFactory(func(*models.LLMModel) (llm.Provider, error) { return provider, nil })
+	waitConnected(t, h, "srv-a")
+	waitConnected(t, h, "srv-b")
+
+	rec := credRequest(h, h.ChatMulti, "alice@x.com", map[string]any{
+		"messages":   []map[string]string{{"role": "user", "content": "hi"}},
+		"server_ids": []string{"srv-a", "srv-b"},
+	})
+	if rec.Code != http.StatusOK || strings.Join(provider.offered, ",") != "srv-b__whoami" || len(up.toolCallAuths()) != 0 {
+		t.Fatalf("status = %d, offered = %v, upstream calls = %d", rec.Code, provider.offered, len(up.toolCallAuths()))
+	}
+	denied := waitDenied(t, sink, 1)
+	if len(denied) != 1 || denied[0].Prompt != "whoami" || denied[0].ResourceID != "srv-a" || denied[0].ErrorType != models.AuditErrorToolPolicy {
+		t.Fatalf("denied audit events = %+v", denied)
+	}
+}

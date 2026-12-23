@@ -302,7 +302,9 @@ search their own indices:
   only the characters you expect: with `.*` or `prefix`, a value such as
   `logs-team-x-a,logs-billing` passes and many search APIs read it as two indices. A missing
   argument makes the positive operators false and the negative ones
-  (`not_equals`, `not_in`, `not_regex`, `not_exists`) true.
+  (`not_equals`, `not_in`, `not_regex`, `not_exists`) true. Wrapping a value in a
+  list or object doesn't get past a rule: a `deny` rule matches if any nested value
+  does, and a negative operator in an `allow` rule must hold for all of them.
 - **`cel`** — a [CEL](https://cel.dev) boolean expression for anything the
   operators can't say. Variables: `args` (the arguments), `tool`, `server` and
   `user` (`user.email`, `user.groups`). E.g.

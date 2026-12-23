@@ -221,33 +221,47 @@ func (o *ChatOrchestrator) ChatMulti(ctx context.Context, w http.ResponseWriter,
 		}
 	}
 
+	// route finds the server and tool a prefixed name refers to. offered is
+	// false for a tool the model was never given: unknown, or hidden by policy.
+	route := func(name string) (server *ServerInfo, tool string, offered bool) {
+		if s := toolServerMap[name]; s != nil {
+			return s, strings.TrimPrefix(name, s.Config.ID+"__"), true
+		}
+		for _, s := range connectedServers {
+			if t, ok := strings.CutPrefix(name, s.Config.ID+"__"); ok && (server == nil || len(t) < len(tool)) {
+				server, tool = s, t
+			}
+		}
+		return server, tool, false
+	}
+
 	handler := ToolHandler{
 		Resolve: func(tc LLMToolCall) (string, string, bool) {
-			parts := strings.SplitN(tc.Name, "__", 2)
-			if len(parts) == 2 {
-				if _, ok := toolServerMap[tc.Name]; ok {
-					return parts[1], parts[0], false
-				}
+			server, tool, offered := route(tc.Name)
+			// A tool hidden by policy goes on to Execute, which refuses and
+			// audits it, as in the single-server chat.
+			if offered || (server != nil && !server.ToolAccess(tool, tc.Arguments, caller.Email, caller.Groups).Allowed) {
+				return tool, server.Config.ID, false
 			}
 			o.logger.Warn("unknown tool server", zap.String("tool", tc.Name))
 			return tc.Name, "", true
 		},
 		Execute: func(ctx context.Context, tc LLMToolCall) string {
-			parts := strings.SplitN(tc.Name, "__", 2)
-			targetServer := toolServerMap[tc.Name]
-			if targetServer == nil || len(parts) < 2 {
+			targetServer, realToolName, offered := route(tc.Name)
+			if targetServer == nil {
 				return "Error: unknown tool server"
 			}
-			realToolName := parts[1]
-			serverID := parts[0]
 			if denied, ok := caller.guard(targetServer, realToolName, tc.Arguments); !ok {
 				return denied
+			}
+			if !offered {
+				return "Error: unknown tool"
 			}
 			result, err := targetServer.Client.CallToolWithHeaders(ctx, realToolName, tc.Arguments, headersByServer[targetServer.Config.ID])
 			if err != nil {
 				o.logger.Warn("MCP tool call failed",
 					zap.String("tool", realToolName),
-					zap.String("server", serverID),
+					zap.String("server", targetServer.Config.ID),
 					zap.Error(err))
 				return fmt.Sprintf("Error: %v", err)
 			}

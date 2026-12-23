@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -128,24 +129,75 @@ func argText(v interface{}) string {
 	return string(b)
 }
 
-// holds evaluates one condition. A missing param makes positive operators
-// false and negative ones (not_equals, not_in, not_regex, not_exists) true.
-func (c MCPToolCondition) holds(args map[string]interface{}) bool {
-	v, found := lookupParam(args, strings.TrimSpace(c.Param))
+// nestedTexts collects every scalar the upstream could read at a dot path when
+// the caller sends lists or objects where the policy expects a scalar: the
+// leaves of the value itself, and values reached through lists on the way.
+func nestedTexts(v interface{}, path []string) []string {
+	var out []string
+	var walk func(v interface{}, path []string, nested bool)
+	walk = func(v interface{}, path []string, nested bool) {
+		switch x := v.(type) {
+		case []interface{}:
+			for _, e := range x {
+				walk(e, path, true)
+			}
+		case map[string]interface{}:
+			if len(path) > 0 {
+				if e, ok := x[path[0]]; ok {
+					walk(e, path[1:], nested)
+				}
+				return
+			}
+			for _, e := range x {
+				walk(e, nil, true)
+			}
+		default:
+			if len(path) == 0 && nested {
+				out = append(out, argText(v))
+			}
+		}
+	}
+	walk(v, path, false)
+	return out
+}
+
+// holds evaluates one condition for a rule with the given effect. A missing
+// param makes positive operators false and negative ones (not_equals, not_in,
+// not_regex, not_exists) true.
+//
+// A list or object is compared by its JSON text, but wrapping a value must not
+// get a call past a rule, so its nested values count too, always against the
+// caller: a deny rule matches if any of them does, and a negative operator in
+// an allow rule holds only if it holds for all of them.
+func (c MCPToolCondition) holds(args map[string]interface{}, effect string) bool {
+	param := strings.TrimSpace(c.Param)
+	v, found := lookupParam(args, param)
+	nested := nestedTexts(args, strings.Split(param, "."))
+	deny := effect == ToolRuleDeny
 	switch c.Op {
 	case ToolCondExists:
-		return found
+		return found || (deny && len(nested) > 0)
 	case ToolCondNotExists:
-		return !found
+		return !found && (deny || len(nested) == 0)
 	}
-	if !found {
-		switch c.Op {
-		case ToolCondNotEquals, ToolCondNotIn, ToolCondNotRegex:
-			return true
-		}
-		return false
+
+	negative := c.Op == ToolCondNotEquals || c.Op == ToolCondNotIn || c.Op == ToolCondNotRegex
+	direct := negative
+	if found {
+		direct = c.matches(argText(v))
 	}
-	text := argText(v)
+	switch {
+	case deny:
+		return direct || slices.ContainsFunc(nested, c.matches)
+	case negative:
+		return direct && !slices.ContainsFunc(nested, func(s string) bool { return !c.matches(s) })
+	default:
+		return direct
+	}
+}
+
+// matches applies a comparison operator to one text.
+func (c MCPToolCondition) matches(text string) bool {
 	switch c.Op {
 	case ToolCondEquals:
 		return text == c.Value
@@ -153,15 +205,10 @@ func (c MCPToolCondition) holds(args map[string]interface{}) bool {
 		return text != c.Value
 	case ToolCondPrefix:
 		return strings.HasPrefix(text, c.Value)
-	case ToolCondIn, ToolCondNotIn:
-		in := false
-		for _, want := range c.Values {
-			if text == want {
-				in = true
-				break
-			}
-		}
-		return in == (c.Op == ToolCondIn)
+	case ToolCondIn:
+		return slices.Contains(c.Values, text)
+	case ToolCondNotIn:
+		return !slices.Contains(c.Values, text)
 	case ToolCondRegex, ToolCondNotRegex:
 		re, err := compiledRegex(c.Value)
 		if err != nil {
@@ -190,7 +237,7 @@ func (c MCPToolCondition) describe() string {
 // unguarded expression never fails open.
 func (r *MCPToolRule) constraintsHold(req ToolRequest) (holds bool, failed string, evalErr error) {
 	for _, c := range r.Conditions {
-		if !c.holds(req.Args) {
+		if !c.holds(req.Args, r.Effect) {
 			return false, c.describe(), nil
 		}
 	}

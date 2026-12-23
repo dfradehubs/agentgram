@@ -13,6 +13,9 @@ var ErrProviderInUse = errors.New("llm provider is in use")
 // ErrNotFound is returned by repositories that distinguish a missing row.
 var ErrNotFound = errors.New("not found")
 
+// ErrAlreadyExists is returned by repositories that distinguish a duplicate id.
+var ErrAlreadyExists = errors.New("already exists")
+
 // UserRepository manages user persistence
 type UserRepository interface {
 	Create(ctx context.Context, user *models.User) error
