@@ -190,3 +190,37 @@ func TestConnectionKeyCoversPerUserBearerRules(t *testing.T) {
 		t.Fatal("adding per-user bearer rules must change the connection key")
 	}
 }
+
+// Regression: access checks read the server config without its lock, while a reload
+// replaces it. Only fails with -race.
+func TestAccessChecksDuringReload(t *testing.T) {
+	_, srv := newFakeMCP(t, "a")
+	server := func(user string) []*models.MCPServer {
+		return []*models.MCPServer{{ID: "s1", Name: user, Transport: "http", URL: srv.URL, AuthType: "none", AllowedUsers: []string{user},
+			ToolPolicy: &models.MCPToolPolicy{Rules: []models.MCPToolRule{{Pattern: "*", Effect: models.ToolRuleDeny}}}}}
+	}
+	repo := &fakeRepo{servers: server("a@example.com")}
+	r := NewDBRegistry(repo, func() time.Duration { return 5 * time.Second }, zap.NewNop())
+	if err := r.LoadFromDB(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	info, _ := r.Get("s1")
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 500; i++ {
+			HasAccess(info, "a@example.com", nil)
+			_ = info.GetConfig().Name
+			if info.ToolAccess("a", nil, "a@example.com", nil).Allowed {
+				t.Error("the policy denies every tool")
+			}
+		}
+	}()
+	for i := 0; i < 200; i++ {
+		repo.servers = server([]string{"a@example.com", "b@example.com"}[i%2])
+		if err := r.LoadFromDB(context.Background()); err != nil {
+			t.Error(err)
+		}
+	}
+	<-done
+}

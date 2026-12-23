@@ -44,6 +44,16 @@ layout: hextra-home
     subtitle="Per-agent, per-MCP-server, per-group and per-skill access by user or group. One endpoint; each caller only sees what they're allowed to."
   >}}
   {{< hextra/feature-card
+    title="Per-tool policies"
+    icon="adjustments"
+    subtitle="Allow or deny individual tools per user or group and constrain their arguments with conditions, regex or CEL — e.g. a team may only search its own log indices."
+  >}}
+  {{< hextra/feature-card
+    title="Toolsets & tool search"
+    icon="collection"
+    subtitle="Serve curated slices of the catalog at /mcp/t/<toolset>, or let clients discover tools on demand with search_tools + call_tool."
+  >}}
+  {{< hextra/feature-card
     title="Per-user credentials"
     icon="key"
     subtitle="Forward the caller's token, pick an API key by user or group, or run a per-user OAuth 2.1 grant against third-party MCP servers."
@@ -66,7 +76,12 @@ layout: hextra-home
   {{< hextra/feature-card
     title="Live admin"
     icon="cog"
-    subtitle="Register agents, MCP servers, LLMs and permissions from the UI or through admin MCP tools — no restarts."
+    subtitle="Register agents, MCP servers, tool policies, toolsets, LLMs and permissions from the UI or through admin MCP tools — no restarts."
+  >}}
+  {{< hextra/feature-card
+    title="Enterprise console"
+    icon="desktop-computer"
+    subtitle="A keyboard-first chat and admin console — ⌘K palette, light and dark themes, English and Spanish — included."
   >}}
   {{< hextra/feature-card
     title="Deploy anywhere"
@@ -83,7 +98,7 @@ layout: hextra-home
 </div>
 
 <div style="max-width:960px;margin-left:auto;margin-right:auto;">
-  <img src="/images/demo-v2.gif" width="960" height="600" alt="Agentgram console: streaming chat, smart groups with an LLM moderator, admin, and one MCP endpoint" />
+  <img src="/images/demo-v3.gif" width="960" height="600" alt="Agentgram console: streaming chat with tool calls, the command palette, per-tool policies with argument conditions and a dry-run, and observability" />
 </div>
 </section>
 
@@ -258,12 +273,12 @@ data: {"type":"RUN_FINISHED","threadId":"…","runId":"…"}
 <div class="ag-gallery">
   <figure class="ag-shot">
     <div class="ag-shot-bar"><span></span><span></span><span></span></div>
-    <img src="/images/screenshots/chat-single.webp" width="2880" height="1800" loading="lazy" decoding="async" alt="Chatting with a single agent: streaming answer with a SearchTool call, reasoning, and a generate-chart action." />
+    <img src="/images/screenshots/chat-single.webp" width="2880" height="1800" loading="lazy" decoding="async" alt="Chatting with a single agent: streaming answer with two tool calls, a markdown table and a generate-chart action." />
     <figcaption><strong>Chat with any agent.</strong> Streaming markdown, tool calls and chartable data — whatever protocol the agent speaks.</figcaption>
   </figure>
   <figure class="ag-shot">
     <div class="ag-shot-bar"><span></span><span></span><span></span></div>
-    <img src="/images/screenshots/chat-multi-agent.webp" width="2880" height="1800" loading="lazy" decoding="async" alt="A smart group debate: the LLM moderator picks Logs then Kubernetes, each agent seeing the other's reply." />
+    <img src="/images/screenshots/chat-multi-agent.webp" width="2880" height="1800" loading="lazy" decoding="async" alt="A smart group debate: logs, metrics and Kubernetes agents answer in turn and the moderator sums up." />
     <figcaption><strong>Smart groups.</strong> Message a group like a chat: an LLM moderator picks who speaks, agents build on each other, and you can @mention to steer.</figcaption>
   </figure>
   <figure class="ag-shot">
@@ -275,6 +290,16 @@ data: {"type":"RUN_FINISHED","threadId":"…","runId":"…"}
     <div class="ag-shot-bar"><span></span><span></span><span></span></div>
     <img src="/images/screenshots/admin-observability.webp" width="2880" height="1800" loading="lazy" decoding="async" alt="Observability dashboard with request volume, error rate, p95 latency and requests by resource." />
     <figcaption><strong>Observability out of the box.</strong> Requests, error rate, p95 latency and a per-agent breakdown — built in.</figcaption>
+  </figure>
+  <figure class="ag-shot">
+    <div class="ag-shot-bar"><span></span><span></span><span></span></div>
+    <img src="/images/screenshots/admin-tool-policy.webp" width="2880" height="1800" loading="lazy" decoding="async" alt="Tool policy editor: an allow rule for search_logs limited to group team-x, with a regex condition on the index argument and an in-list condition on filters.env." />
+    <figcaption><strong>Per-tool policies.</strong> Rules per tool and per group, with argument conditions, regex or CEL — and a dry-run before you save.</figcaption>
+  </figure>
+  <figure class="ag-shot">
+    <div class="ag-shot-bar"><span></span><span></span><span></span></div>
+    <img src="/images/screenshots/admin-toolsets.webp" width="2880" height="1800" loading="lazy" decoding="async" alt="Toolsets list: each toolset is a set of tool-name globs served at its own /mcp/t/ endpoint." />
+    <figcaption><strong>Toolsets.</strong> Curated slices of the catalog, each at its own MCP URL — permissions still apply on top.</figcaption>
   </figure>
 </div>
 </section>

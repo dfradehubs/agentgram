@@ -2,10 +2,6 @@ package main
 
 import (
 	"context"
-	"log"
-	"os"
-	"strings"
-	"time"
 	_ "github.com/dfradehubs/agentgram-api/docs/swagger" // swagger generated docs
 	"github.com/dfradehubs/agentgram-api/internal/agents"
 	"github.com/dfradehubs/agentgram-api/internal/auth"
@@ -18,6 +14,7 @@ import (
 	"github.com/dfradehubs/agentgram-api/internal/metrics"
 	"github.com/dfradehubs/agentgram-api/internal/proxy"
 	"github.com/dfradehubs/agentgram-api/internal/pubsub"
+	"github.com/dfradehubs/agentgram-api/internal/repository"
 	"github.com/dfradehubs/agentgram-api/internal/repository/postgres"
 	"github.com/dfradehubs/agentgram-api/internal/runtime"
 	"github.com/dfradehubs/agentgram-api/internal/server"
@@ -29,6 +26,10 @@ import (
 	"github.com/dfradehubs/agentgram-api/internal/tracing"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
+	"log"
+	"os"
+	"strings"
+	"time"
 )
 
 // @title Agentgram API
@@ -189,6 +190,7 @@ func main() {
 	agentRepo := postgres.NewAgentRepository(pool)
 	mcpRepo := postgres.NewMCPServerRepository(pool)
 	skillRepo := postgres.NewSkillRepository(pool)
+	toolsetRepo := repository.NewCachedToolsetRepository(postgres.NewToolsetRepository(pool), 30*time.Second)
 	auditEventRepo := postgres.NewAuditEventRepository(pool)
 	auditRepo := postgres.NewAuditRepository(pool)
 	llmRepo := postgres.NewLLMModelRepository(pool, dataCipher)
@@ -369,6 +371,7 @@ func main() {
 		AgentRepo:       agentRepo,
 		MCPRepo:         mcpRepo,
 		SkillRepo:       skillRepo,
+		ToolsetRepo:     toolsetRepo,
 		AuditEventRepo:  auditEventRepo,
 		UserRepo:        userRepo,
 		AuditRepo:       auditRepo,

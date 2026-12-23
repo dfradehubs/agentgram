@@ -1,61 +1,44 @@
 import { test, expect } from "@playwright/test";
+import { AGENTS, gotoApp, openNewChat, sendAndWaitForReply } from "./fixtures";
 
+// The mock agent streams a SearchTool call (args {"query": <message>}, result
+// "Found 3 results for: <message>") before its text reply; asking for
+// "several tools" adds a ProcessTool call.
 test.describe("Tool calls", () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto("/");
-    await expect(page.getByRole("navigation").getByText("Agents", { exact: true }).first()).toBeVisible({ timeout: 15000 });
+    await gotoApp(page);
   });
 
   test("tool call streaming shows args and result", async ({ page }) => {
-    // Select first agent
-    const agentItem = page.locator("nav").getByRole("button").first();
-    await agentItem.click();
+    await openNewChat(page, AGENTS.toolcalls.name);
+    const reply = await sendAndWaitForReply(page, "Use a tool to search for information");
 
-    const textarea = page.getByPlaceholder("Type your message...");
-    await expect(textarea).toBeVisible();
+    const toolCall = reply.getByTestId("tool-call");
+    await expect(toolCall).toHaveCount(1);
+    await expect(toolCall).toContainText("SearchTool");
+    await expect(toolCall).toContainText(/done/i);
 
-    // Send a message that should trigger a tool call in the mock agent
-    await textarea.fill("Use a tool to search for information");
-    await page.getByRole("button", { name: "Send message" }).click();
-
-    // Wait for response that may include tool calls
-    await expect(page.locator("div[class*='rounded-xl'][class*='p-4']").last()).toBeVisible({
-      timeout: 15000,
-    });
-
-    // Check if tool call block is rendered (expandable section)
-    const toolCallBlock = page.locator("[data-testid='tool-call'], [class*='tool']");
-    if (await toolCallBlock.first().isVisible({ timeout: 5000 }).catch(() => false)) {
-      // Tool call should show tool name
-      await expect(toolCallBlock.first()).toBeVisible();
-
-      // Click to expand and see args/result
-      const expandBtn = toolCallBlock.first().getByRole("button").first();
-      if (await expandBtn.isVisible()) {
-        await expandBtn.click();
-        // Should show tool arguments or result
-        await expect(toolCallBlock.first().locator("pre, code")).toBeVisible({ timeout: 3000 });
-      }
-    }
+    // Expand: arguments and result are shown.
+    const header = toolCall.getByRole("button").first();
+    await expect(header).toHaveAttribute("aria-expanded", "false");
+    await header.click();
+    await expect(header).toHaveAttribute("aria-expanded", "true");
+    const panes = toolCall.locator("pre");
+    await expect(panes.first()).toContainText('"query"');
+    await expect(panes.first()).toContainText("Use a tool to search for information");
+    await expect(panes.nth(1)).toContainText("Found 3 results for:");
   });
 
   test("multiple tool calls are shown in sequence", async ({ page }) => {
-    const agentItem = page.locator("nav").getByRole("button").first();
-    await agentItem.click();
+    await openNewChat(page, AGENTS.toolcalls.name);
+    const reply = await sendAndWaitForReply(page, "Run several tools: search and process data");
 
-    const textarea = page.getByPlaceholder("Type your message...");
-    await expect(textarea).toBeVisible();
+    const toolCalls = reply.getByTestId("tool-call");
+    await expect(toolCalls).toHaveCount(2);
+    await expect(toolCalls.nth(0)).toContainText("SearchTool");
+    await expect(toolCalls.nth(1)).toContainText("ProcessTool");
+    for (const tc of await toolCalls.all()) await expect(tc).toContainText(/done/i);
 
-    // Send message that may trigger multiple tool calls
-    await textarea.fill("Run several tools: search and process data");
-    await page.getByRole("button", { name: "Send message" }).click();
-
-    // Wait for response
-    await expect(page.locator("div[class*='rounded-xl'][class*='p-4']").last()).toBeVisible({
-      timeout: 15000,
-    });
-
-    // Verify response renders without errors (page should not show uncaught errors)
-    await expect(page.locator("text=Unhandled Runtime Error")).not.toBeVisible();
+    await expect(page.getByText("Unhandled Runtime Error")).toHaveCount(0);
   });
 });

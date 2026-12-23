@@ -75,7 +75,7 @@ func (r *LLMModelRepository) Get(ctx context.Context, id string) (*models.LLMMod
 			m.model, p.api_key, p.endpoint, m.role, m.enabled, m.is_default, m.max_tokens, m.created_at, m.updated_at
 		FROM llm_models m JOIN llm_providers p ON p.id=m.provider_id WHERE m.id=$1`, id,
 	).Scan(&m.ID, &m.Name, &m.ProviderID, &m.ProviderName, &m.ProviderType, &m.ProviderEnabled, &m.Provider,
-		&m.Model, &m.APIKey, &m.Endpoint, &m.Role, &m.Enabled, &m.IsDefault, &m.CreatedAt, &m.UpdatedAt)
+		&m.Model, &m.APIKey, &m.Endpoint, &m.Role, &m.Enabled, &m.IsDefault, &m.MaxTokens, &m.CreatedAt, &m.UpdatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("get llm model: %w", err)
 	}

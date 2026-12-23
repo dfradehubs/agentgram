@@ -155,6 +155,13 @@ func (s *Server) handleInitialize(req jsonRPCRequest) []byte {
 
 // handleToolsList returns the list of available tools (agents + MCP servers) for this user
 func (s *Server) handleToolsList(req jsonRPCRequest, userEmail string, userGroups []string) []byte {
+	return s.handleToolsListView(req, userEmail, userGroups, ToolView{}, 0)
+}
+
+// Catalog returns every tool the caller may use, in tools/list shape: agents,
+// MCP server tools (after the server's tool policy), groups, skills, admin
+// tools and list_agents. Names LLM providers would reject are dropped.
+func (s *Server) Catalog(userEmail string, userGroups []string) []interface{} {
 	agentList := s.registry.List()
 
 	var tools []interface{}
@@ -177,7 +184,7 @@ func (s *Server) handleToolsList(req jsonRPCRequest, userEmail string, userGroup
 			if status != "connected" {
 				continue
 			}
-			for _, t := range server.GetTools() {
+			for _, t := range server.VisibleTools(userEmail, userGroups) {
 				tool := buildMCPServerTool(server, t)
 				tools = append(tools, tool)
 			}
@@ -209,11 +216,7 @@ func (s *Server) handleToolsList(req jsonRPCRequest, userEmail string, userGroup
 	// Add utility tools
 	tools = append(tools, buildListAgentsTool())
 
-	result := map[string]interface{}{
-		"tools": s.dropUnnamableTools(tools),
-	}
-
-	return s.marshalResult(req.ID, result)
+	return s.dropUnnamableTools(tools)
 }
 
 // dropUnnamableTools leaves out each tool whose name breaks validToolName, so one
@@ -391,13 +394,13 @@ func buildListAgentsTool() map[string]interface{} {
 // buildMCPServerTool creates an MCP tool definition from an MCP server tool.
 // Tool name format: mcp_{serverID}__{toolName}
 func buildMCPServerTool(server *mcp.ServerInfo, tool mcp.Tool) map[string]interface{} {
-	toolName := fmt.Sprintf("%s%s__%s", mcpToolPrefix, server.Config.ID, tool.Name)
+	toolName := fmt.Sprintf("%s%s__%s", mcpToolPrefix, server.GetConfig().ID, tool.Name)
 
 	description := tool.Description
 	if description == "" {
 		description = tool.Name
 	}
-	description = fmt.Sprintf("[MCP: %s] %s", server.Config.Name, description)
+	description = fmt.Sprintf("[MCP: %s] %s", server.GetConfig().Name, description)
 
 	result := map[string]interface{}{
 		"name":        toolName,
@@ -411,7 +414,43 @@ func buildMCPServerTool(server *mcp.ServerInfo, tool mcp.Tool) map[string]interf
 			"properties": map[string]interface{}{},
 		}
 	}
+	if annotations := effectiveAnnotations(server, tool); annotations != nil {
+		result["annotations"] = annotations
+	}
 	return result
+}
+
+// effectiveAnnotations publishes the upstream annotations, corrected by the
+// admin's override when there is one, so clients that ask for confirmation on
+// destructive tools see the same classification the tool policy uses.
+func effectiveAnnotations(server *mcp.ServerInfo, tool mcp.Tool) map[string]interface{} {
+	out := map[string]interface{}{}
+	if a := tool.Annotations; a != nil {
+		if a.Title != "" {
+			out["title"] = a.Title
+		}
+		if a.ReadOnlyHint != nil {
+			out["readOnlyHint"] = *a.ReadOnlyHint
+		}
+		if a.DestructiveHint != nil {
+			out["destructiveHint"] = *a.DestructiveHint
+		}
+		if a.IdempotentHint != nil {
+			out["idempotentHint"] = *a.IdempotentHint
+		}
+		if a.OpenWorldHint != nil {
+			out["openWorldHint"] = *a.OpenWorldHint
+		}
+	}
+	if override, ok := server.AnnotationOverride(tool.Name); ok {
+		readOnly := override == models.ToolAnnotationReadOnly
+		out["readOnlyHint"] = readOnly
+		out["destructiveHint"] = !readOnly
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // GetAgentIDFromToolName extracts the agent ID from a tool name (ask_<agent-id>)

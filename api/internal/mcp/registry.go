@@ -34,6 +34,7 @@ type MCPServerConfig struct {
 	BearerToken         string
 	AuthHeaderName      string
 	APIKeyRules         []models.MCPAPIKeyRule
+	ToolPolicy          *models.MCPToolPolicy
 }
 
 // IsOAuth2 returns true if the server uses OAuth2 authentication.
@@ -83,6 +84,13 @@ func (s *ServerInfo) config() MCPServerConfig {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.Config
+}
+
+// GetConfig returns a copy of the server configuration. Other packages must use
+// it instead of Config, which a reload replaces while requests run.
+func (s *ServerInfo) GetConfig() *MCPServerConfig {
+	cfg := s.config()
+	return &cfg
 }
 
 func (s *ServerInfo) toolsStale(ttl time.Duration) bool {
@@ -305,6 +313,7 @@ func mcpServerToConfig(s *models.MCPServer) MCPServerConfig {
 		BearerToken:         s.BearerToken,
 		AuthHeaderName:      s.AuthHeaderName,
 		APIKeyRules:         s.APIKeyRules,
+		ToolPolicy:          s.ToolPolicy,
 	}
 }
 
@@ -390,8 +399,8 @@ func (r *Registry) EnsureInitialized(info *ServerInfo, extraHeaders map[string]s
 
 	if !info.Client.IsInitialized() {
 		r.logger.Info("lazy-initializing per-user MCP server",
-			zap.String("id", info.Config.ID),
-			zap.String("url", info.Config.URL))
+			zap.String("id", info.config().ID),
+			zap.String("url", info.config().URL))
 		if err := info.Client.InitializeWithHeaders(ctx, extraHeaders); err != nil {
 			info.mu.Lock()
 			info.Status = "error"
@@ -413,8 +422,8 @@ func (r *Registry) EnsureInitialized(info *ServerInfo, extraHeaders map[string]s
 	info.setTools(tools)
 
 	r.logger.Info("MCP lazy-initialized",
-		zap.String("id", info.Config.ID),
-		zap.String("name", info.Config.Name),
+		zap.String("id", info.config().ID),
+		zap.String("name", info.config().Name),
 		zap.Int("tools", len(tools)))
 
 	return nil
@@ -457,8 +466,8 @@ func (r *Registry) Reconnect(serverID string, extraHeaders map[string]string) (*
 	info.setTools(tools)
 
 	r.logger.Info("MCP reconnected",
-		zap.String("id", info.Config.ID),
-		zap.String("name", info.Config.Name),
+		zap.String("id", info.config().ID),
+		zap.String("name", info.config().Name),
 		zap.Int("tools", len(tools)))
 
 	return info, nil
@@ -490,8 +499,10 @@ func (r *Registry) List() []*ServerInfo {
 
 // HasAccess checks if a user has access to an MCP server
 func HasAccess(server *ServerInfo, userEmail string, userGroups []string) bool {
+	cfg := server.config()
+
 	// Check allowed_users (wildcard or exact match)
-	for _, u := range server.Config.AllowedUsers {
+	for _, u := range cfg.AllowedUsers {
 		if u == "*" {
 			return true
 		}
@@ -505,7 +516,7 @@ func HasAccess(server *ServerInfo, userEmail string, userGroups []string) bool {
 	for _, g := range userGroups {
 		groupSet[strings.ToLower(g)] = true
 	}
-	for _, allowed := range server.Config.AllowedGroups {
+	for _, allowed := range cfg.AllowedGroups {
 		if groupSet[strings.ToLower(allowed)] {
 			return true
 		}

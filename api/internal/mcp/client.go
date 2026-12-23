@@ -23,6 +23,26 @@ type Tool struct {
 	Name        string                 `json:"name"`
 	Description string                 `json:"description,omitempty"`
 	InputSchema map[string]interface{} `json:"inputSchema,omitempty"`
+	Annotations *ToolAnnotations       `json:"annotations,omitempty"`
+}
+
+// ToolAnnotations are the MCP behaviour hints an upstream server publishes for a
+// tool. They are hints, not guarantees; the tool policy uses ReadOnlyHint (or an
+// admin override) to decide what read-only callers may use.
+type ToolAnnotations struct {
+	Title           string `json:"title,omitempty"`
+	ReadOnlyHint    *bool  `json:"readOnlyHint,omitempty"`
+	DestructiveHint *bool  `json:"destructiveHint,omitempty"`
+	IdempotentHint  *bool  `json:"idempotentHint,omitempty"`
+	OpenWorldHint   *bool  `json:"openWorldHint,omitempty"`
+}
+
+// ReadOnly returns the upstream readOnlyHint, or nil when none was published.
+func (t Tool) ReadOnly() *bool {
+	if t.Annotations == nil {
+		return nil
+	}
+	return t.Annotations.ReadOnlyHint
 }
 
 // ToolResult represents the result of a tool call

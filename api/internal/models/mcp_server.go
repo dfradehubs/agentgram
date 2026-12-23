@@ -39,6 +39,10 @@ type MCPServer struct {
 	// Bearer mode: per user/group API keys. Resolution: user match >
 	// group match (by position) > BearerToken fallback.
 	APIKeyRules []MCPAPIKeyRule `json:"api_key_rules,omitempty"`
+
+	// ToolPolicy narrows which of the server's tools each caller can see and
+	// call, on top of AllowedUsers/AllowedGroups. Nil means no restriction.
+	ToolPolicy *MCPToolPolicy `json:"tool_policy,omitempty"`
 }
 
 // GetAuthType returns the effective auth type, falling back to forward_auth for legacy compat.

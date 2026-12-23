@@ -10,6 +10,12 @@ import (
 
 var ErrProviderInUse = errors.New("llm provider is in use")
 
+// ErrNotFound is returned by repositories that distinguish a missing row.
+var ErrNotFound = errors.New("not found")
+
+// ErrAlreadyExists is returned by repositories that distinguish a duplicate id.
+var ErrAlreadyExists = errors.New("already exists")
+
 // UserRepository manages user persistence
 type UserRepository interface {
 	Create(ctx context.Context, user *models.User) error
@@ -47,6 +53,7 @@ type MCPServerRepository interface {
 	DeleteScopeMapping(ctx context.Context, id string) error
 	ListAPIKeyRules(ctx context.Context, serverID string) ([]models.MCPAPIKeyRule, error)
 	ReplaceAPIKeyRules(ctx context.Context, serverID string, rules []models.MCPAPIKeyRule) error
+	SetToolPolicy(ctx context.Context, serverID string, policy *models.MCPToolPolicy) error
 }
 
 // AuditEventRepository manages detailed audit event persistence (prompt/response).
@@ -64,6 +71,15 @@ type SkillRepository interface {
 	Update(ctx context.Context, skill *models.Skill) error
 	Delete(ctx context.Context, id string) error
 	UpdatePermissions(ctx context.Context, id string, users, groups []string) error
+}
+
+// ToolsetRepository manages toolsets (named slices of the MCP catalog).
+type ToolsetRepository interface {
+	Create(ctx context.Context, t *models.Toolset) error
+	Get(ctx context.Context, id string) (*models.Toolset, error)
+	List(ctx context.Context) ([]*models.Toolset, error)
+	Update(ctx context.Context, t *models.Toolset) error
+	Delete(ctx context.Context, id string) error
 }
 
 // LLMModelRepository manages LLM model persistence

@@ -51,7 +51,7 @@ func NewAdminAudit(repo repository.AuditEventRepository, settingsService *settin
 // Handler returns the HTTP middleware.
 func (a *AdminAudit) Handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if a.repo == nil || !isMutation(r.Method) {
+		if a.repo == nil || !isMutation(r.Method) || isDryRun(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -116,6 +116,18 @@ func (a *AdminAudit) record(r *http.Request, reqBody []byte, rec *auditResponseR
 		maxChars = a.settings.Int(settings.KeyAuditMaxContentChars)
 	}
 	audit.RecordEvent(a.repo, ev, maxChars, a.logger)
+}
+
+// isDryRun marks the tool-policy test endpoint, which computes an answer without
+// changing anything, so it is not audited as a change. The match is exact: a
+// resource whose id happens to be "evaluate" must still be audited.
+func isDryRun(r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		return false
+	}
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	n := len(parts)
+	return n >= 4 && parts[n-4] == "mcp" && parts[n-2] == "tool-policy" && parts[n-1] == "evaluate"
 }
 
 func isMutation(method string) bool {

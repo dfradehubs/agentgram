@@ -81,3 +81,15 @@ func TestValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateAllowZero(t *testing.T) {
+	if msg := Validate(KeyMCPSearchThreshold, "0"); msg != "" {
+		t.Fatalf("0 must turn the search threshold off, got %q", msg)
+	}
+	if msg := Validate(KeyMCPSearchThreshold, "-1"); msg == "" {
+		t.Fatal("negative threshold must be rejected")
+	}
+	if msg := Validate(KeyMCPMaxToolRounds, "0"); msg == "" {
+		t.Fatal("settings without AllowZero still reject 0")
+	}
+}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { cn } from "../utils";
+import { cn, monogram } from "../utils";
 
 describe("cn", () => {
   it("merges class names", () => {
@@ -33,5 +33,16 @@ describe("cn", () => {
       "text-green-500 p-2"
     );
     expect(result).toBe("bg-blue-100 text-green-500 p-2");
+  });
+});
+
+describe("monogram", () => {
+  it("uses the first letters of the first two words", () => {
+    expect(monogram("Log Explorer")).toBe("LE");
+    expect(monogram("kube-ops agent")).toBe("KO");
+  });
+  it("falls back to the first two letters", () => {
+    expect(monogram("demo")).toBe("DE");
+    expect(monogram("  x ")).toBe("X");
   });
 });

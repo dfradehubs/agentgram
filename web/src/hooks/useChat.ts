@@ -103,6 +103,11 @@ export function useChat({
   const readerRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null);
   // Track active session ID across messages (set immediately on RUN_STARTED)
   const activeSessionIdRef = useRef<string | undefined>(sessionId);
+  // Session this hook's own stream announced via RUN_STARTED. When the parent
+  // then switches `sessionId` to it, the local messages (and any error) are
+  // already the session's state: the reset below must not wipe them, even if
+  // the run already ended (an agent that fails at once ends before the switch).
+  const ownSessionIdRef = useRef<string | undefined>(undefined);
   // Generation counter to invalidate stale streaming callbacks after agent/session switch
   const requestGenRef = useRef(0);
   // Sync isLoading to a ref so cleanup effect can read the latest value
@@ -224,6 +229,7 @@ export function useChat({
               if (event.threadId) {
                 activeSessionIdRef.current = event.threadId;
                 if (!suppressSessionCreated) {
+                  ownSessionIdRef.current = event.threadId;
                   onSessionCreated?.(event.threadId, event.sessionName as string | undefined);
                 }
               }
@@ -412,9 +418,15 @@ export function useChat({
   useEffect(() => {
     // Skip reset when sessionId is being set to what the current stream already uses
     // (e.g. markSessionActive sets currentSession after RUN_STARTED provides threadId)
-    if (sessionId && sessionId === activeSessionIdRef.current && isLoadingRef.current) {
+    if (
+      sessionId &&
+      sessionId === activeSessionIdRef.current &&
+      (isLoadingRef.current || sessionId === ownSessionIdRef.current)
+    ) {
+      ownSessionIdRef.current = undefined;
       return;
     }
+    ownSessionIdRef.current = undefined;
 
     if (
       abortRef.current &&
@@ -923,6 +935,7 @@ export function useChat({
           case "RUN_STARTED":
             if (event.threadId) {
               activeSessionIdRef.current = event.threadId;
+              ownSessionIdRef.current = event.threadId;
               onSessionCreated?.(event.threadId, event.sessionName as string | undefined);
             }
             // Always signal run started (even without threadId) so parallel agents can proceed

@@ -1,6 +1,6 @@
 ---
 title: Compare
-weight: 8
+weight: 9
 ---
 
 Agentgram is **not** another ChatGPT clone. It is a **gateway**: one MCP endpoint and one API in

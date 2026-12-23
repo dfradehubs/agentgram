@@ -1,34 +1,32 @@
 "use client";
 
-import { useState } from "react";
-import { Header } from "@/components/layout/Header";
+import { useEffect } from "react";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { ChatArea } from "@/components/layout/ChatArea";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { useShell } from "@/contexts/ShellContext";
+import { useT } from "@/lib/i18n";
 
 export default function Home() {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const { sidebarOpen, setSidebarOpen } = useShell();
+  const t = useT();
+
+  // Phones start with the drawer closed.
+  useEffect(() => {
+    if (window.matchMedia("(max-width: 767px)").matches) setSidebarOpen(false);
+  }, [setSidebarOpen]);
 
   return (
-    <div className="flex h-dvh w-full flex-col bg-background">
+    <div className="flex h-dvh w-full bg-background">
       <a href="#chat-main" className="skip-to-content">
-        Ir al contenido principal
+        {t("a11y.skipToContent")}
       </a>
-      <Header
-        onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
-        sidebarOpen={sidebarOpen}
-      />
-      <div className="flex min-h-0 flex-1">
-        <ErrorBoundary>
-          <Sidebar
-            isOpen={sidebarOpen}
-            onClose={() => setSidebarOpen(false)}
-          />
-        </ErrorBoundary>
-        <ErrorBoundary>
-          <ChatArea />
-        </ErrorBoundary>
-      </div>
+      <ErrorBoundary>
+        <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      </ErrorBoundary>
+      <ErrorBoundary>
+        <ChatArea />
+      </ErrorBoundary>
     </div>
   );
 }

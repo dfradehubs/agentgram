@@ -4,6 +4,8 @@ import { useEffect, useState, useCallback, Fragment } from "react";
 import type { AuditEvent } from "@/lib/types";
 import { getAuditEvents, getAdminSettings } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/admin/PageHeader";
+import { useT } from "@/lib/i18n";
 import { ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight, RefreshCw } from "lucide-react";
 import { AdminTableSkeleton } from "@/components/admin/AdminTableSkeleton";
 
@@ -59,6 +61,7 @@ function pageItems(current: number, totalPages: number): (number | "…")[] {
 }
 
 export default function AdminAuditPage() {
+  const t = useT();
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -114,13 +117,18 @@ export default function AdminAuditPage() {
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Audit</h1>
-        <Button variant="outline" size="sm" onClick={() => fetchEvents()}>
-          <RefreshCw className="mr-1 h-4 w-4" />
-          Refresh
-        </Button>
-      </div>
+      <PageHeader
+        title="Audit"
+        description={t("admin.audit.description")}
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={() => fetchEvents()}>
+            <RefreshCw className="mr-1 h-4 w-4" />
+            Refresh
+            </Button>
+          </>
+        }
+      />
 
       {/* Filters */}
       <div className="mb-4 flex flex-wrap items-end gap-3">

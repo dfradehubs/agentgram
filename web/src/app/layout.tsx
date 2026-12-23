@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { IBM_Plex_Sans, IBM_Plex_Mono } from "next/font/google";
 import "./globals.css";
 import { AgentProvider } from "@/contexts/AgentContext";
 import { SessionProvider } from "@/contexts/SessionContext";
@@ -11,15 +11,19 @@ import { BackgroundStreamProvider } from "@/contexts/BackgroundStreamContext";
 import { ReadStateProvider } from "@/contexts/ReadStateContext";
 import { Toaster } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { ShellProvider } from "@/contexts/ShellContext";
+import { CommandPalette } from "@/components/layout/CommandPalette";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const plexSans = IBM_Plex_Sans({
+  variable: "--font-plex-sans",
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+const plexMono = IBM_Plex_Mono({
+  variable: "--font-plex-mono",
   subsets: ["latin"],
+  weight: ["400", "500"],
 });
 
 export const metadata: Metadata = {
@@ -33,19 +37,19 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="es" suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning>
       <head>
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         <link rel="icon" href="/agentgram-logo.svg" type="image/svg+xml" />
         {/* SECURITY: Safe — static string literal, no user input. Do not add dynamic data here. */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var s=localStorage.getItem('agentgram-preferences');var p=s?JSON.parse(s):{};var t=p.theme||'system';if(t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme:dark)').matches))document.documentElement.classList.add('dark');document.documentElement.lang=p.locale||'es'}catch(e){if(matchMedia('(prefers-color-scheme:dark)').matches)document.documentElement.classList.add('dark')}})()`,
+            __html: `(function(){try{var s=localStorage.getItem('agentgram-preferences');var p=s?JSON.parse(s):{};var t=p.theme||'system';if(t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme:dark)').matches))document.documentElement.classList.add('dark');document.documentElement.lang=p.locale||'en'}catch(e){if(matchMedia('(prefers-color-scheme:dark)').matches)document.documentElement.classList.add('dark')}})()`,
           }}
         />
       </head>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+        className={`${plexSans.variable} ${plexMono.variable} antialiased`}
       >
         <PreferencesProvider>
           <ConfigProvider>
@@ -56,7 +60,10 @@ export default function RootLayout({
                     <ReadStateProvider>
                       <BackgroundStreamProvider>
                         <TooltipProvider>
-                          {children}
+                          <ShellProvider>
+                            {children}
+                            <CommandPalette />
+                          </ShellProvider>
                         </TooltipProvider>
                       </BackgroundStreamProvider>
                     </ReadStateProvider>

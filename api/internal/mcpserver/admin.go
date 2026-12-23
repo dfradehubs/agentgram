@@ -59,8 +59,26 @@ const (
 	mcpBodyFields = "Required: id, name, transport (http|sse), url. " +
 		"Common optional: description, headers, allowed_users, allowed_groups, " +
 		"auth_type (none|forward|bearer|oauth2), bearer_token, auth_header_name, api_key_rules, " +
-		"oauth2_auth_server_url, oauth2_client_id, oauth2_client_secret, oauth2_scopes. " +
+		"oauth2_auth_server_url, oauth2_client_id, oauth2_client_secret, oauth2_scopes, " +
+		toolPolicyFields +
 		"Call admin_get_mcp_server on an existing server to see the exact shape."
+
+	toolPolicyFields = "tool_policy ({rules:[{pattern, effect:allow|deny, users, groups, conditions, cel, message}], " +
+		"read_only_users, read_only_groups, annotation_overrides:{tool:read_only|destructive}}; omit it to keep the " +
+		"current policy, send {} to clear it). Rules run in order and the first decisive one wins. pattern is a glob " +
+		"over the server's tool names. conditions constrain the call's arguments, all must hold: " +
+		"[{param (dot path into arguments), op: equals|not_equals|in|not_in|prefix|regex|not_regex|exists|not_exists, " +
+		"value | values}]. cel is a CEL boolean expression over args, tool, server and user {email, groups}. " +
+		"An allow rule with conditions/cel means \"allow only if\" (a call that fails them is denied with message); " +
+		"a deny rule with them denies only matching calls. Example — team-x may only search logs-team-x-* indices: " +
+		"{\"pattern\":\"search_logs\",\"effect\":\"allow\",\"groups\":[\"team-x\"],\"conditions\":" +
+		"[{\"param\":\"index\",\"op\":\"regex\",\"value\":\"^logs-team-x(-[A-Za-z0-9_.*-]+)?$\"}]," +
+		"\"message\":\"team-x may only search logs-team-x-* indices\"}. Test a policy with " +
+		"admin_evaluate_tool_policy before saving it. "
+
+	toolsetBodyFields = "Required: id (letters, digits, - and _; served at /mcp/t/<id>), name, tools (glob patterns " +
+		"over the published tool names, e.g. \"ask_logs-agent\", \"mcp_kubernetes__get_*\", \"skill__*\"). " +
+		"Optional: description. A toolset only narrows the catalog; every permission still applies."
 )
 
 // adminTool is one administrative operation exposed as an MCP tool. It carries no
@@ -166,6 +184,49 @@ var adminTools = []adminTool{
 		destructive: true, idempotent: true,
 		description: "[ADMIN] Delete an MCP server and its permissions." + adminDeleteWarning,
 		schema:      idSchema("The MCP server ID"),
+	},
+	{
+		name: "admin_evaluate_tool_policy", title: "Test an MCP tool policy",
+		method: http.MethodPost, path: "/mcp/{id}/tool-policy/evaluate", minRole: models.RoleEditor,
+		bodyArg: "body", readOnly: true, idempotent: true,
+		description: "[ADMIN] Decide whether a caller may call one tool of an MCP server with given arguments, " +
+			"under the server's stored tool policy or an unsaved one passed in body.tool_policy. Nothing is sent " +
+			"upstream and nothing changes. Body: {tool, arguments, email, groups, tool_policy?}. Returns " +
+			"{allowed, reason, message, rule}." + adminReadWarning,
+		schema: idBodySchema("The MCP server ID", "The call to evaluate: {tool, arguments, email, groups, tool_policy?}."),
+	},
+	{
+		name: "admin_list_toolsets", title: "List toolsets",
+		method: http.MethodGet, path: "/toolsets", minRole: models.RoleEditor, readOnly: true,
+		description: "[ADMIN] List every toolset (named slices of the MCP catalog served at /mcp/t/<id>)." + adminReadWarning,
+		schema:      emptySchema(),
+	},
+	{
+		name: "admin_get_toolset", title: "Get toolset",
+		method: http.MethodGet, path: "/toolsets/{id}", minRole: models.RoleEditor, readOnly: true,
+		description: "[ADMIN] Get one toolset by ID." + adminReadWarning,
+		schema:      idSchema("The toolset ID"),
+	},
+	{
+		name: "admin_create_toolset", title: "Create toolset",
+		method: http.MethodPost, path: "/toolsets", minRole: models.RoleEditor, bodyArg: "body",
+		description: "[ADMIN] Create a toolset." + adminWriteWarning,
+		schema:      bodySchema("The toolset definition. " + toolsetBodyFields),
+	},
+	{
+		name: "admin_update_toolset", title: "Update toolset",
+		method: http.MethodPut, path: "/toolsets/{id}", minRole: models.RoleEditor, bodyArg: "body",
+		idempotent: true, destructive: true,
+		description: "[ADMIN] Replace an existing toolset. Read it first with admin_get_toolset and send the " +
+			"complete object back with your changes applied." + adminWriteWarning,
+		schema: idBodySchema("The toolset ID", "The complete toolset definition. "+toolsetBodyFields),
+	},
+	{
+		name: "admin_delete_toolset", title: "Delete toolset",
+		method: http.MethodDelete, path: "/toolsets/{id}", minRole: models.RoleAdmin,
+		destructive: true, idempotent: true,
+		description: "[ADMIN] Delete a toolset; clients connected to /mcp/t/<id> stop working." + adminDeleteWarning,
+		schema:      idSchema("The toolset ID"),
 	},
 	{
 		name: "admin_query_audit", title: "Query audit log",

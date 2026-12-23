@@ -83,6 +83,9 @@ require leaving your editor. Ordinary users see none of these.
 | `admin_query_audit` | admin | Query the audit log |
 | `admin_metrics` | admin | Query observability metrics (per instance, user, agent or MCP server) |
 | `admin_get_settings`, `admin_update_settings` | admin | Read and change the runtime settings |
+| `admin_evaluate_tool_policy` | editor | Test a tool policy against a sample call |
+| `admin_list_toolsets`, `admin_get_toolset`, `admin_create_toolset`, `admin_update_toolset` | editor | Manage toolsets |
+| `admin_delete_toolset` | admin | Delete a toolset |
 
 These tools replay their request against the same `/api/admin` endpoints the admin panel uses, so
 validation, permissions and side effects behave identically. Three things make them safe to expose:
@@ -95,6 +98,50 @@ validation, permissions and side effects behave identically. Three things make t
 - **Everything is audited.** Every configuration change — from the admin panel *or* from these
   tools — lands in the audit log with your identity, the payload, the outcome and which surface it
   came from. Denied attempts included.
+
+## Fine-grained tool access
+
+Registering an upstream MCP server is no longer all or nothing. Each server can carry a **tool
+policy**, edited in the admin panel:
+
+- **Ordered allow/deny rules** on glob patterns (`delete_*`, `exec_command`), scoped to users and
+  groups — the first matching rule wins, and with no match the tool is allowed.
+- **Read-only callers**: users or groups that only get tools the upstream marks with `readOnlyHint`
+  (or that an admin override marks as read-only). Tools without annotations count as not read-only.
+- **Annotation overrides** that correct what the upstream server declares, and are re-published to
+  your MCP client.
+- **Argument conditions and CEL**: a rule can look at the call's arguments — e.g. members of
+  `team-x` may call `search_logs` only when `index` matches `^logs-team-x(-[A-Za-z0-9_.*-]+)?$`. Conditions
+  (`equals`, `in`, `prefix`, `regex`, `exists` and their negations, on any dot path into the
+  arguments) or a [CEL](https://cel.dev) expression over `args`, `tool`, `server` and `user`; an
+  allow rule with them means "allow only if", and the rule's message is what the caller sees.
+  Test a policy before saving it from the form or with `admin_evaluate_tool_policy`.
+
+The policy applies to `tools/list` and to every call — over MCP and in the web chat — and each denial
+lands in the audit log.
+
+Step-by-step walkthrough, from the console and from the admin tools: [Tool policies & toolsets](../tool-policies/).
+
+## Hundreds of tools? Search instead of listing
+
+Add `?mode=search` to the URL (or send `X-Agentgram-Tool-Mode: search`) and the server exposes just
+two tools: `search_tools(query, limit)` to find what you need and `call_tool(name, arguments)` to run
+it, with the same permission checks as a direct call. Admins can also turn this on automatically
+above a catalog size with the **`mcp_search_mode_threshold`** runtime setting.
+
+```bash
+claude mcp add --transport http agentgram "http://localhost:8080/mcp?mode=search"
+```
+
+For a curated slice instead, admins define **toolsets** — named sets of tool-name globs served at
+`/mcp/t/<toolset-id>`:
+
+```bash
+claude mcp add --transport http agentgram-sre http://localhost:8080/mcp/t/sre
+```
+
+A toolset only narrows the catalog; you still see only what you are entitled to, and the same login
+works for every toolset URL.
 
 ## Tips
 

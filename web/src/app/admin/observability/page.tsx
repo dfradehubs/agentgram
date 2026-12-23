@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo, useCallback, Suspense } from "react";
+import { useT } from "@/lib/i18n";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Filter, Search, X } from "lucide-react";
 import {
@@ -23,8 +24,8 @@ import type { MetricsResourceType } from "@/lib/api";
 import type { GlobalStats, ResourceStats, UserDetailStats, ResourceRanking, ErrorEvent } from "@/lib/types";
 import { useMetrics } from "@/hooks/useMetrics";
 import { getEntityColor } from "@/lib/agent-colors";
-import { StatsCards } from "@/components/admin/observability/StatsCards";
-import { TimelineChart, type Range, type ResourceTimeline } from "@/components/admin/observability/TimelineChart";
+import { StatsCards, type StatCard } from "@/components/admin/observability/StatsCards";
+import { TimelineChart, generateBuckets, rangeToIntervalMs, type Range, type ResourceTimeline } from "@/components/admin/observability/TimelineChart";
 import { LatencyChart } from "@/components/admin/observability/LatencyChart";
 import { ResourceTable } from "@/components/admin/observability/ResourceTable";
 import { RequestsBarChart } from "@/components/admin/observability/RequestsBarChart";
@@ -107,14 +108,31 @@ function buildURL(resource: ResourceSelection[], user: string | null): string {
 }
 
 function ObservabilityContent() {
+  const t = useT();
   const searchParams = useSearchParams();
   const router = useRouter();
 
-  const [initialSelection] = useState(() => decodeSelections(searchParams.get("r")));
   const [initialUser] = useState(() => searchParams.get("u") || null);
 
   const [range, setRange] = useState<Range>("24h");
-  const [selected, setSelected] = useState<ResourceSelection[]>(initialSelection);
+  const [selected, setSelected] = useState<ResourceSelection[]>(() => decodeSelections(searchParams.get("r")));
+  // The resource selector keeps its own state, seeded at mount: remount it
+  // (new key + seed) when the selection changes from outside of it.
+  const [selector, setSelector] = useState(() => ({ key: 0, seed: decodeSelections(searchParams.get("r")) }));
+  const resetSelector = (seed: ResourceSelection[]) => setSelector((s) => ({ key: s.key + 1, seed }));
+
+  // Follow in-app navigation to another selection (e.g. a Top Resources link
+  // to ?r=agent:<id>): the page stays mounted, so adopt the new URL here.
+  const rParam = searchParams.get("r") ?? "";
+  const [syncedR, setSyncedR] = useState(rParam);
+  if (rParam !== syncedR) {
+    setSyncedR(rParam);
+    if (rParam !== encodeSelections(selected)) {
+      const next = decodeSelections(rParam);
+      setSelected(next);
+      resetSelector(next);
+    }
+  }
   const [selectedUser, setSelectedUser] = useState<string | null>(initialUser);
   const [userSearch, setUserSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -150,6 +168,7 @@ function ObservabilityContent() {
 
   const clearAllFilters = useCallback(() => {
     setSelected([]);
+    resetSelector([]);
     setSelectedUser(null);
     setUserSearch("");
     setStatusFilter("all");
@@ -290,17 +309,43 @@ function ObservabilityContent() {
   // displayStats is a union of all possible stats shapes; use Record to allow safe property access
   const displayStats = (hasUser ? stats : (isMulti ? aggregatedStats : stats)) as Record<string, unknown> | null;
 
-  const cards: { label: string; value: string | number; trend?: "up" | "neutral"; subValue?: string }[] = displayStats
+  // Per-bucket series for the KPI sparklines; multi-resource timelines are
+  // summed bucket by bucket.
+  const spark = useMemo(() => {
+    const tl = timelineResult.data;
+    const rows: { timestamp: string; requests: number; errors: number; avg_duration_ms?: number }[] =
+      !tl ? [] : tl.mode === "multi" ? tl.resources.flatMap((r) => r.data) : tl.data;
+    // The API only returns non-empty buckets; lay them on the full range so
+    // quiet periods read as zero, summing resources that share a bucket.
+    const intervalMs = rangeToIntervalMs(range);
+    const byKey = new Map<number, { requests: number; errors: number; latencySum: number }>();
+    for (const r of rows) {
+      const key = Math.floor(new Date(r.timestamp).getTime() / intervalMs) * intervalMs;
+      const acc = byKey.get(key) ?? { requests: 0, errors: 0, latencySum: 0 };
+      acc.requests += r.requests;
+      acc.errors += r.errors;
+      acc.latencySum += (r.avg_duration_ms ?? 0) * r.requests;
+      byKey.set(key, acc);
+    }
+    const buckets = generateBuckets(range).map((ts) => byKey.get(new Date(ts).getTime()) ?? { requests: 0, errors: 0, latencySum: 0 });
+    return {
+      requests: buckets.map((b) => b.requests),
+      errorRate: buckets.map((b) => (b.requests ? (b.errors / b.requests) * 100 : 0)),
+      latency: buckets.map((b) => (b.requests ? b.latencySum / b.requests : 0)),
+    };
+  }, [timelineResult.data, range]);
+
+  const cards: StatCard[] = displayStats
     ? [
-        { label: "Total Requests", value: (displayStats.total_requests as number)?.toLocaleString() ?? "0" },
-        { label: "Error Rate", value: `${((displayStats.error_rate as number) ?? 0).toFixed(1)}%`, trend: ((displayStats.error_rate as number) ?? 0) > 5 ? "up" as const : "neutral" as const },
-        { label: isMulti && !hasUser ? "Avg latency" : "P95 latency", value: `${Math.round(((isMulti && !hasUser ? displayStats.avg_duration_ms : displayStats.p95_duration_ms) as number) ?? 0)}ms` },
+        { label: "Total Requests", value: (displayStats.total_requests as number)?.toLocaleString() ?? "0", spark: spark.requests },
+        { label: "Error Rate", value: `${((displayStats.error_rate as number) ?? 0).toFixed(1)}%`, trend: ((displayStats.error_rate as number) ?? 0) > 5 ? "up" as const : "neutral" as const, spark: spark.errorRate, tone: "danger" as const },
+        { label: isMulti && !hasUser ? "Avg latency" : "P95 latency", value: `${Math.round(((isMulti && !hasUser ? displayStats.avg_duration_ms : displayStats.p95_duration_ms) as number) ?? 0)}ms`, spark: spark.latency },
         ...(!isMulti && displayStats.unique_users != null ? [{ label: "Active users", value: displayStats.unique_users as number }] : []),
         ...(hasUser && displayStats.active_agents != null ? [{ label: "Agents used", value: displayStats.active_agents as number }] : []),
         ...(isMulti && !hasUser ? [{ label: "Resources", value: selected.length }] : []),
         // Token usage card
         ...((displayStats.token_usage as { total?: number; input?: number; output?: number } | undefined)?.total ? [{
-          label: "Tokens consumidos",
+          label: "Tokens used",
           value: (displayStats.token_usage as { total: number }).total.toLocaleString(),
           subValue: `In: ${(displayStats.token_usage as { input?: number }).input?.toLocaleString() ?? "0"} / Out: ${(displayStats.token_usage as { output?: number }).output?.toLocaleString() ?? "0"}`,
         }] : []),
@@ -332,17 +377,20 @@ function ObservabilityContent() {
   return (
     <div className="space-y-6">
       {/* Sticky filter bar */}
-      <div className="sticky top-0 z-10 -mx-6 border-b bg-background/95 backdrop-blur px-6 py-3">
+      <div className="sticky top-0 z-10 -mx-6 -mt-6 border-b bg-background/95 px-6 pb-3 pt-5 backdrop-blur">
         <div className="flex flex-col gap-3">
-          <div className="flex items-center gap-2">
-            <Filter className="h-4 w-4 text-muted-foreground shrink-0" />
-            <h1 className="text-lg font-bold shrink-0">Observability</h1>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <h1 className="page-title">Observability</h1>
+            <p className="text-[13px] text-muted-foreground">{t("admin.observability.description")}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <Filter className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             {/* Resource selector */}
             <ResourceSelector
+              key={selector.key}
               onFilterChange={handleFilterChange}
-              initialSelection={initialSelection}
+              initialSelection={selector.seed}
             />
 
             {/* User search */}
@@ -403,6 +451,7 @@ function ObservabilityContent() {
               </button>
             )}
           </div>
+          </div>
 
           {/* Active filter chips */}
           {(selectedUser || statusFilter !== "all") && (
@@ -453,16 +502,16 @@ function ObservabilityContent() {
           {/* Timeline + Latency grid */}
           {statusFilter !== "error" && (
             <div className="grid gap-6 lg:grid-cols-2">
-              <div className="rounded-lg border p-4">
-                <h3 className="mb-4 font-semibold">Activity</h3>
+              <div className="rounded-lg border bg-card p-4">
+                <h3 className="mb-4 text-sm font-semibold">Activity</h3>
                 {tlData?.mode === "multi" ? (
                   <TimelineChart multiData={tlData.resources} range={range} />
                 ) : (
                   <TimelineChart data={tlData?.data ?? []} range={range} color={singleColor} />
                 )}
               </div>
-              <div className="rounded-lg border p-4">
-                <h3 className="mb-4 font-semibold">Average latency</h3>
+              <div className="rounded-lg border bg-card p-4">
+                <h3 className="mb-4 text-sm font-semibold">Average latency</h3>
                 {tlData?.mode === "multi" ? (
                   <LatencyChart multiData={tlData.resources} range={range} />
                 ) : (
@@ -474,8 +523,8 @@ function ObservabilityContent() {
 
           {/* Requests by resource */}
           {!isSingle && filteredTop.length > 1 && statusFilter !== "error" && (
-            <div className="rounded-lg border p-4">
-              <h3 className="mb-4 font-semibold">Requests by resource</h3>
+            <div className="rounded-lg border bg-card p-4">
+              <h3 className="mb-4 text-sm font-semibold">Requests by resource</h3>
               <RequestsBarChart data={filteredTop} />
             </div>
           )}
@@ -484,13 +533,13 @@ function ObservabilityContent() {
           <div className="grid gap-6 lg:grid-cols-2">
             {showErrorsSection && (
               <div className={!showUsersSection ? "lg:col-span-2" : ""}>
-                <h3 className="mb-3 font-semibold">Recent errors</h3>
+                <h3 className="mb-3 text-sm font-semibold">Recent errors</h3>
                 <ErrorsTable errors={errors.data ?? []} errorEvents={errorEvents.data ?? []} />
               </div>
             )}
             {showUsersSection && (
               <div className={!showErrorsSection ? "lg:col-span-2" : ""}>
-                <h3 className="mb-3 font-semibold">Users</h3>
+                <h3 className="mb-3 text-sm font-semibold">Users</h3>
                 {userSearch && !selectedUser && (
                   <p className="mb-2 text-xs text-muted-foreground">
                     Showing results for &quot;{userSearch}&quot;

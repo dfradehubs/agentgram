@@ -981,16 +981,52 @@ Creates a new MCP server.
 | `headers` | object | no | Static headers for connection |
 | `allowed_users` | array | no | Email addresses with access |
 | `allowed_groups` | array | no | Group names with access |
+| `tool_policy` | object | no | Per-tool rules, read-only callers and annotation overrides (see below) |
 
 **Response** `201`: MCP server object.
 
-**Errors**: `400` (missing required fields).
+**Errors**: `400` (missing required fields, or an invalid `tool_policy`, e.g. a CEL expression that does not compile).
+
+#### `tool_policy`
+
+```json
+{
+  "rules": [
+    {
+      "pattern": "search_logs",
+      "effect": "allow",
+      "users": [],
+      "groups": ["team-x"],
+      "conditions": [
+        { "param": "index", "op": "regex", "value": "^logs-team-x(-[A-Za-z0-9_.*-]+)?$" },
+        { "param": "filters.env", "op": "in", "values": ["stg", "dev"] }
+      ],
+      "cel": "size(args.query) < 500",
+      "message": "team-x may only search logs-team-x-* indices in stg/dev"
+    },
+    { "pattern": "delete_*", "effect": "deny" }
+  ],
+  "read_only_users": [],
+  "read_only_groups": ["viewers"],
+  "annotation_overrides": { "search_logs": "read_only" }
+}
+```
+
+Rules run in order and the first decisive rule wins; with no decisive rule the call is allowed.
+`pattern` is a glob over the upstream tool name; empty `users` and `groups` mean everyone.
+`conditions` (all must hold) use `op` ∈ `equals`, `not_equals`, `in`, `not_in`, `prefix`, `regex`,
+`not_regex`, `exists`, `not_exists` on a dot path into the call arguments; `cel` is a boolean
+[CEL](https://cel.dev) expression over `args`, `tool`, `server` and `user` (`email`, `groups`).
+An `allow` rule with conditions/CEL allows only if they hold and otherwise denies with `message`; a
+`deny` rule with them denies only when they hold. CEL evaluation errors deny the call. See
+[Tool policies & toolsets](https://agentgram.eu/docs/tool-policies/) for a walkthrough.
 
 ### PUT /api/admin/mcp/{id}
 
 Updates an existing MCP server.
 
-**Request Body**: Same as POST (except `id` is taken from the URL path).
+**Request Body**: Same as POST (except `id` is taken from the URL path). Omitting `tool_policy`
+keeps the stored policy; `{}` clears it.
 
 **Response** `200`: Updated MCP server object.
 
@@ -1003,6 +1039,39 @@ Deletes an MCP server.
 **Response**: `204 No Content`
 
 **Errors**: `404` (not found).
+
+### POST /api/admin/mcp/{id}/tool-policy/evaluate
+
+Dry-runs a tool call against the server's policy (role `editor`). Nothing is sent upstream.
+
+**Request Body**:
+```json
+{
+  "tool": "search_logs",
+  "arguments": { "index": "logs-payments", "filters": { "env": "stg" } },
+  "email": "ana@example.com",
+  "groups": ["team-x"],
+  "tool_policy": { "rules": [] }
+}
+```
+
+`tool_policy` is optional: send it to test an unsaved draft, omit it to test the stored policy.
+
+**Response** `200`:
+```json
+{ "allowed": false, "rule": 1, "message": "team-x may only search logs-team-x-* indices in stg/dev", "reason": "tool rule 1 (search_logs) ..." }
+```
+
+### Toolsets
+
+A toolset is a named list of tool-name globs served at `/mcp/t/{id}`.
+
+- `GET /api/admin/toolsets`, `GET /api/admin/toolsets/{id}` (role `editor`)
+- `POST /api/admin/toolsets`, `PUT /api/admin/toolsets/{id}` (role `editor`), body
+  `{"id": "oncall", "name": "On-call", "description": "...", "tools": ["mcp_logs__search_logs", "mcp_kubernetes__get_*", "ask_log-explorer"]}`
+- `DELETE /api/admin/toolsets/{id}` (role `admin`)
+
+`id` must match `^[A-Za-z0-9][A-Za-z0-9_-]{0,55}$`.
 
 ### PUT /api/admin/mcp/{id}/permissions
 

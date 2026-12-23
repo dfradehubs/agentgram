@@ -63,21 +63,24 @@ A2A or Google ADK) and exposes it both as an MCP tool and as a uniform
 - 🔀 **MCP proxy and aggregation** — put N upstream MCP servers (HTTP or SSE) behind **one MCP endpoint**; their tools are namespaced and listed per caller.
 - 🤖 **Agents as MCP tools** — every agent becomes an `ask_<agent>` tool, groups become moderated multi-agent tools, and skills are served as tools too.
 - 🛡️ **RBAC** — per-agent, per-MCP-server, per-group and per-skill access by user or group. Each caller only ever sees what they're allowed to.
+- 🎯 **Per-tool policies with argument checks** — allow or deny individual tools per user or group, and constrain their arguments with conditions (`equals`, `in`, `regex`, `prefix`, …) or a [CEL](https://cel.dev) expression: *"group `team-x` may call `search_logs` only on indices `logs-team-x-*`"*. Read-only callers, annotation overrides, a dry-run tester, and every denial in the audit log.
+- 🧭 **Toolsets and tool search** — serve curated slices of the catalog at `/mcp/t/<toolset>`, or switch large catalogs to search mode (`search_tools` + `call_tool`) so clients don't load hundreds of tool schemas.
 - 🔑 **Per-user credentials to each upstream** — forward the caller's token, pick an API key by user or group with priorities, or run a per-user OAuth 2.1 grant against third-party MCP servers.
 - 🔐 **OAuth for MCP clients** — standard protected-resource metadata pointing at your identity provider (any OIDC: Keycloak, Authentik, Auth0, Zitadel, Google); your IdP's Client ID Metadata Documents (CIMD), Dynamic Client Registration or a pre-registered client id, plus Claude Enterprise-Managed Authorization (XAA).
 - 🔌 **Protocol-agnostic agents** — custom REST/SSE, [A2A](docs/AGENT_A2A_CONTRACT.md) (JSON-RPC) and [Google ADK](docs/AGENT_ADK_CONTRACT.md) behind one interface, converted to standard [AG-UI](https://docs.ag-ui.com/) events.
 - 📜 **Audit and observability** — every chat, MCP call and admin change in an audit log; usage, latency and cost dashboards out of the box.
-- 🧰 **Admin, live** — register agents, MCP servers, LLMs and permissions from the UI or through admin MCP tools, without restarts.
+- 🧰 **Admin, live** — register agents, MCP servers, tool policies, toolsets, LLMs and permissions from the UI or through `admin_*` MCP tools, without restarts.
 
 ### Console included
 
+- 🖥️ **Enterprise console** — a clean, keyboard-first UI (⌘K palette, light and dark) for chat and administration.
 - 💬 **Chat** — streaming chat with any agent or MCP server, with tool calls, charts and attachments; sessions persist in Redis and agents stay stateless.
 - 👥 **Smart groups** — message several agents at once: an LLM moderator picks who speaks, agents build on each other's replies, and `@mention` steers the roster.
 - 🤝 **Share & collaborate** — revocable, time-limited links to conversations (view or clone) and shared groups for a team.
 - 💬 **Slack** — reach the same agents from Slack, with each person's own permissions.
 
 <p align="center">
-  <img src="docs/demo-v2.gif" alt="Agentgram console: streaming chat, smart groups with an LLM moderator, admin, and one MCP endpoint" width="960" />
+  <img src="docs/demo-v3.gif" alt="Agentgram console: streaming chat with tool calls, the command palette, per-tool policies with argument conditions and a dry-run, and observability" width="960" />
 </p>
 
 ## Screenshots
@@ -88,7 +91,7 @@ A2A or Google ADK) and exposes it both as an MCP tool and as a uniform
     <td width="50%"><img src="website/static/images/screenshots/admin-observability.webp" alt="Observability dashboard" /></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>Admin panel</b> — register agents, MCP servers, LLMs and permissions.</sub></td>
+    <td align="center"><sub><b>Admin console</b> — agents, MCP servers, toolsets, LLMs and permissions.</sub></td>
     <td align="center"><sub><b>Observability</b> — usage, latency and cost dashboards out of the box.</sub></td>
   </tr>
   <tr>
@@ -99,7 +102,17 @@ A2A or Google ADK) and exposes it both as an MCP tool and as a uniform
     <td align="center"><sub><b>Chat</b> — streaming AG-UI responses with tool calls.</sub></td>
     <td align="center"><sub><b>Smart groups</b> — LLM moderator picks who speaks; agents share context.</sub></td>
   </tr>
+  <tr>
+    <td width="50%"><img src="website/static/images/screenshots/admin-tool-policy.webp" alt="Per-tool policy editor with argument conditions" /></td>
+    <td width="50%"><img src="website/static/images/screenshots/admin-policies.webp" alt="Tool policies overview across MCP servers" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Tool policies</b> — per-tool rules with argument conditions, CEL and a dry-run tester.</sub></td>
+    <td align="center"><sub><b>Policies overview</b> — every rule across every MCP server at a glance.</sub></td>
+  </tr>
 </table>
+
+See the [tool policies guide](https://agentgram.eu/docs/tool-policies/) for a walkthrough from the console and from the admin MCP tools.
 
 ## Architecture
 
@@ -265,7 +278,10 @@ Ask logs-agent for the errors in the last 30 minutes of the payment-api service.
 
 The endpoint exposes both your **agents** (`ask_<agent-id>`) and the **tools of any MCP server
 registered in Agentgram** that you're allowed to use — Agentgram aggregates those upstream servers
-and re-exposes their tools, all filtered by your permissions.
+and re-exposes their tools, all filtered by your permissions — down to individual tools and their
+arguments with [tool policies](https://agentgram.eu/docs/tool-policies/). Big catalogs can be served in
+**search mode** (`/mcp?mode=search`: two tools, `search_tools` and `call_tool`) or split into curated
+**toolsets** at `/mcp/t/<toolset-id>`.
 
 Full guide (client setup, automations, tuning): [docs/MCP.md](docs/MCP.md).
 

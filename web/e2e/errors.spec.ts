@@ -1,77 +1,69 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
+import { AGENTS, gotoApp, openNewChat, MOCK_REPLY } from "./fixtures";
+
+const CHAT_ROUTE = "**/api/agents/*/chat";
+
+// The error banner (role=alert) carries the Retry action.
+const errorBanner = (page: Page) =>
+  page.getByRole("alert").filter({ has: page.getByRole("button", { name: "Retry", exact: true }) });
+
+async function send(page: Page, text: string) {
+  await page.getByPlaceholder("Type your message...").fill(text);
+  await page.getByRole("button", { name: "Send message" }).click();
+}
 
 test.describe("Error handling", () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto("/");
-    await expect(page.getByRole("navigation").getByText("Agents", { exact: true }).first()).toBeVisible({ timeout: 15000 });
+    await gotoApp(page);
+  });
+
+  test("upstream agent error is shown to the user", async ({ page }) => {
+    await openNewChat(page, AGENTS.failing.name);
+    await send(page, "This agent always fails");
+
+    // The agent's 503 becomes RUN_ERROR: shown at once (agent errors are not
+    // retried), with a Retry action and no assistant reply.
+    const alert = errorBanner(page);
+    await expect(alert).toBeVisible({ timeout: 10000 });
+    await expect(alert).toContainText("The agent response could not be completed.");
+    // The user's message stays in the thread; there is no assistant reply.
+    await expect(page.getByTestId("user-message")).toContainText("This agent always fails");
+    await expect(page.getByTestId("assistant-message")).toHaveCount(0);
   });
 
   test("show error when agent does not respond", async ({ page }) => {
-    // Route interception only works against local dev (requests go through browser).
-    // Against staging/production, chat requests go server-side through Next.js proxy.
+    // Route interception only works when the browser talks to the app directly.
     test.skip(!!process.env.STAGING, "Route interception does not work against staging (server-side proxy)");
 
-    // Select first agent
-    const agentItem = page.locator("nav").getByRole("button").first();
-    await agentItem.click();
-
-    const textarea = page.getByPlaceholder("Type your message...");
-    await expect(textarea).toBeVisible();
-
-    // Simulate network failure by intercepting requests
-    await page.route("**/api/agents/*/chat", (route) => {
-      route.abort("connectionrefused");
+    await openNewChat(page, AGENTS.errors.name);
+    let attempts = 0;
+    await page.route(CHAT_ROUTE, (route) => {
+      attempts++;
+      return route.abort("connectionrefused");
     });
 
-    await textarea.fill("This message should fail");
-    await page.getByRole("button", { name: "Send message" }).click();
+    await send(page, "This message should fail");
 
-    // Should show error indicator
-    await expect(page.getByText(/error|Error|failed/i)).toBeVisible({ timeout: 10000 });
+    await expect(errorBanner(page)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId("user-message")).toContainText("This message should fail");
+    // Single-agent sends are not retried behind the user's back.
+    expect(attempts).toBe(1);
   });
 
   test("retry after error", async ({ page }) => {
-    // Route interception only works against local dev (requests go through browser).
-    // Against staging/production, chat requests go server-side through Next.js proxy.
     test.skip(!!process.env.STAGING, "Route interception does not work against staging (server-side proxy)");
 
-    const agentItem = page.locator("nav").getByRole("button").first();
-    await agentItem.click();
+    await openNewChat(page, AGENTS.errors.name);
+    await page.route(CHAT_ROUTE, (route) => route.abort("connectionrefused"));
 
-    const textarea = page.getByPlaceholder("Type your message...");
-    await expect(textarea).toBeVisible();
+    await send(page, "Message with retry");
+    const banner = errorBanner(page);
+    await expect(banner).toBeVisible({ timeout: 10000 });
 
-    // First request fails
-    let requestCount = 0;
-    await page.route("**/api/agents/*/chat", (route) => {
-      requestCount++;
-      if (requestCount === 1) {
-        route.abort("connectionrefused");
-      } else {
-        route.continue();
-      }
-    });
-
-    await textarea.fill("Message with retry");
-    await page.getByRole("button", { name: "Send message" }).click();
-
-    // Wait for error
-    await expect(page.getByText(/error|Error|failed/i)).toBeVisible({ timeout: 10000 });
-
-    // Click retry button if visible
-    const retryBtn = page.getByRole("button", { name: /Retry|Regenerate/i });
-    if (await retryBtn.isVisible({ timeout: 3000 }).catch(() => false)) {
-      await retryBtn.click();
-
-      // Should recover and get response
-      await expect(page.locator("div[class*='rounded-xl'][class*='p-4']").last()).toBeVisible({
-        timeout: 15000,
-      });
-    }
-  });
-
-  test("disconnected agent shows status", async ({ page }) => {
-    // Just verify the page loads without crashing and navigation is visible
-    await expect(page.locator("nav").first()).toBeVisible();
+    // The network is back: Retry resends the message and the reply arrives.
+    await page.unroute(CHAT_ROUTE);
+    await banner.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(page.getByTestId("assistant-message").last()).toContainText(MOCK_REPLY, { timeout: 15000 });
+    await expect(banner).toHaveCount(0);
   });
 });

@@ -15,6 +15,7 @@ import { EmptyState } from "./EmptyState";
 import { FirstRunWizard } from "./FirstRunWizard";
 import { AgentInfoView } from "./AgentInfoView";
 import { ChatHeader } from "./ChatHeader";
+import { ChatTopBar } from "./ChatTopBar";
 import { ChatMessages } from "./ChatMessages";
 import { ChatInput } from "./ChatInput";
 import { MCPToolsPanel } from "../mcp/MCPToolsPanel";
@@ -381,6 +382,9 @@ export function Chat() {
   }, [chatSessionId]);
   useEffect(() => {
     if (!chatSessionId || isLoading || isChatReconnecting || isMCP) return;
+    // The run failed in front of the user: the error banner offers Retry, so
+    // there is nothing to recover (and re-sending on our own would be wrong).
+    if (error) return;
     if (!agentIdForRecovery) return;
     if (recoveryRef.current.sessionId === chatSessionId) return; // already handled
     // Read `messages` directly (it's a dependency) so this re-evaluates once the
@@ -432,7 +436,7 @@ export function Chat() {
       startPolling();
     })();
     // No cleanup here — cancellation is handled by the [chatSessionId] effect.
-  }, [chatSessionId, messages, isLoading, isChatReconnecting, isMCP, agentIdForRecovery, replaceMessages, retry, reconnectToRun]);
+  }, [chatSessionId, messages, isLoading, isChatReconnecting, isMCP, error, agentIdForRecovery, replaceMessages, retry, reconnectToRun]);
 
   // Focus input on agent/session change
   useEffect(() => {
@@ -606,35 +610,44 @@ export function Chat() {
   }, [newGroupConversation, activeGroupId]);
 
   // Empty state: no agent and not in MCP mode
+  const framed = (node: React.ReactNode, title?: string, kind?: string) => (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <ChatTopBar title={title} kind={kind} />
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">{node}</div>
+    </div>
+  );
+
   if (!isMCP && !currentAgent) {
     if (!agentsLoading && agents.length === 0) {
-      return <FirstRunWizard />;
+      return framed(<FirstRunWizard />);
     }
-    return <EmptyState />;
+    return framed(<EmptyState />);
   }
 
   // MCP empty state: no servers selected
   if (isMCP && mcpServerIds.length === 0) {
-    return (
+    return framed(
       <div className="flex flex-1 items-center justify-center">
         <div className="text-center">
           <Server className="mx-auto mb-4 h-12 w-12 text-muted-foreground/30" />
           <p className="text-sm text-muted-foreground">{t("mcp.selectServer")}</p>
         </div>
-      </div>
+      </div>,
+      undefined,
+      "MCP",
     );
   }
 
   // Info view: show agent/group/MCP details when no active session (unless user clicked "New conversation")
   if (!wantsNewChat) {
     if (currentAgent && !currentSession && !isMCP && !activeGroupId) {
-      return <AgentInfoView mode="agent" agent={currentAgent} sessions={sessions} onNewConversation={handleNewAgentConversation} />;
+      return framed(<AgentInfoView mode="agent" agent={currentAgent} sessions={sessions} onNewConversation={handleNewAgentConversation} />, currentAgent.name, t("palette.group.agents"));
     }
     if (activeGroupId && !currentSession && !isMCP) {
-      return <AgentInfoView mode="group" group={activeGroup} sessions={sessions} onNewConversation={handleNewGroupConversation} />;
+      return framed(<AgentInfoView mode="group" group={activeGroup} sessions={sessions} onNewConversation={handleNewGroupConversation} />, activeGroup?.name, t("palette.group.groups"));
     }
     if (isMCP && !activeMCPSession && !isMCPMulti && currentMCPServer) {
-      return <AgentInfoView mode="mcp" mcpServer={currentMCPServer} sessions={[]} onNewConversation={handleNewAgentConversation} />;
+      return framed(<AgentInfoView mode="mcp" mcpServer={currentMCPServer} sessions={[]} onNewConversation={handleNewAgentConversation} />, currentMCPServer.name, "MCP");
     }
   }
 

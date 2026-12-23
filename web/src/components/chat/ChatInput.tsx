@@ -159,10 +159,10 @@ export const ChatInput = React.memo(function ChatInput({
   };
 
   return (
-    <div className="safe-area-bottom border-t bg-background px-4 py-4">
+    <div className="safe-area-bottom bg-background px-4 pb-3 pt-2">
       <div className={`mx-auto ${widthCls}`}>
         <div
-          className="relative rounded-xl border bg-card px-4 py-3 shadow-sm focus-within:border-ring focus-within:ring-1 focus-within:ring-ring"
+          className="relative rounded-xl border border-input bg-card px-3 py-2.5 shadow-[0_1px_3px_rgb(15_23_42/0.08)] transition-shadow focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/15"
           onDrop={handleDrop}
           onDragOver={handleDragOver}
         >
@@ -283,7 +283,7 @@ export const ChatInput = React.memo(function ChatInput({
             )}
           </div>
         </div>
-        <span className="p-2 block text-center text-[10px] text-muted-foreground">
+        <span className="block px-2 pt-1.5 text-center text-[10.5px] text-muted-foreground">
           {t("chat.inputHint")}
           {showMentionHint && <> · {t("chat.mentionHint")}</>}
         </span>

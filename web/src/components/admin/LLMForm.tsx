@@ -55,9 +55,10 @@ export function LLMForm({ model, onSave, onCancel }: LLMFormProps) {
     <form onSubmit={handleSubmit} className="max-w-2xl space-y-4">
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="mb-1 block text-sm font-medium">ID</label>
+          <label htmlFor="llm-id" className="mb-1 block text-sm font-medium">ID</label>
           <input
             className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+            id="llm-id"
             value={form.id}
             onChange={e => update("id", e.target.value)}
             disabled={!!model}
@@ -66,9 +67,10 @@ export function LLMForm({ model, onSave, onCancel }: LLMFormProps) {
           />
         </div>
         <div>
-          <label className="mb-1 block text-sm font-medium">Name</label>
+          <label htmlFor="llm-name" className="mb-1 block text-sm font-medium">Name</label>
           <input
             className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+            id="llm-name"
             value={form.name}
             onChange={e => update("name", e.target.value)}
             required
@@ -79,9 +81,10 @@ export function LLMForm({ model, onSave, onCancel }: LLMFormProps) {
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="mb-1 block text-sm font-medium">Provider</label>
+          <label htmlFor="llm-provider" className="mb-1 block text-sm font-medium">Provider</label>
           <select
             className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+            id="llm-provider"
             value={form.provider_id}
             onChange={e => update("provider_id", e.target.value)}
             required
@@ -94,9 +97,10 @@ export function LLMForm({ model, onSave, onCancel }: LLMFormProps) {
           {providers.length === 0 && <p className="mt-1 text-xs text-muted-foreground">Create a <Link className="underline" href="/admin/providers">Provider</Link> first.</p>}
         </div>
         <div>
-          <label className="mb-1 block text-sm font-medium">Model</label>
+          <label htmlFor="llm-model" className="mb-1 block text-sm font-medium">Model</label>
           <input
             className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+            id="llm-model"
             value={form.model_id}
             onChange={e => update("model_id", e.target.value)}
             required
@@ -107,9 +111,10 @@ export function LLMForm({ model, onSave, onCancel }: LLMFormProps) {
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="mb-1 block text-sm font-medium">Role</label>
+          <label htmlFor="llm-role" className="mb-1 block text-sm font-medium">Role</label>
           <select
             className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+            id="llm-role"
             value={form.role}
             onChange={e => update("role", e.target.value)}
           >
@@ -145,12 +150,13 @@ export function LLMForm({ model, onSave, onCancel }: LLMFormProps) {
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="mb-1 block text-sm font-medium">Max tokens</label>
+          <label htmlFor="llm-max-tokens" className="mb-1 block text-sm font-medium">Max tokens</label>
           <input
             type="number"
             min={0}
             max={200000}
             className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+            id="llm-max-tokens"
             value={form.max_tokens}
             onChange={e => update("max_tokens", e.target.valueAsNumber || 0)}
             placeholder="0"

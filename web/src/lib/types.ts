@@ -144,6 +144,7 @@ export interface AppSetting {
   description: string;
   min?: number;
   max?: number;
+  allow_zero?: boolean;
   value: string;
 }
 
@@ -251,6 +252,7 @@ export interface AdminMCPServer {
   bearer_token?: string;
   auth_header_name?: string;
   api_key_rules?: MCPApiKeyRule[];
+  tool_policy?: MCPToolPolicy;
 }
 
 export interface AuditToolCall {
@@ -298,6 +300,74 @@ export interface UserSkill {
 
 export interface SkillDetail extends UserSkill {
   content: string;
+}
+
+export type MCPToolEffect = "allow" | "deny";
+
+export type MCPToolConditionOp =
+  | "equals"
+  | "not_equals"
+  | "in"
+  | "not_in"
+  | "prefix"
+  | "regex"
+  | "not_regex"
+  | "exists"
+  | "not_exists";
+
+// MCPToolCondition constrains one tool-call argument. `param` is a dot path
+// into the call's arguments; `value` is used by the scalar ops, `values` by
+// in/not_in, neither by exists/not_exists.
+export interface MCPToolCondition {
+  param: string;
+  op: MCPToolConditionOp;
+  value?: string;
+  values?: string[];
+}
+
+export interface MCPToolRule {
+  pattern: string;
+  effect: MCPToolEffect;
+  users?: string[];
+  groups?: string[];
+  conditions?: MCPToolCondition[];
+  cel?: string;
+  message?: string;
+}
+
+export interface MCPToolPolicyEvaluateRequest {
+  tool: string;
+  arguments: Record<string, unknown>;
+  email: string;
+  groups: string[];
+  tool_policy?: MCPToolPolicy;
+}
+
+export interface MCPToolPolicyEvaluateResult {
+  allowed: boolean;
+  reason: string;
+  /** Message the caller would see on denial, when the rule defines one. */
+  message?: string;
+  /** 1-based index of the decisive rule; null when no rule decided. */
+  rule: number | null;
+}
+
+export type MCPToolAnnotation = "read_only" | "destructive";
+
+export interface MCPToolPolicy {
+  rules?: MCPToolRule[];
+  read_only_users?: string[];
+  read_only_groups?: string[];
+  annotation_overrides?: Record<string, MCPToolAnnotation>;
+}
+
+export interface AdminToolset {
+  id: string;
+  name: string;
+  description: string;
+  tools: string[];
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface AdminSkill {

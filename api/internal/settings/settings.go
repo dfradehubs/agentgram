@@ -30,14 +30,16 @@ type Def struct {
 	Type        Type   `json:"type"`
 	Default     string `json:"default"`
 	Description string `json:"description"`
-	Min         int    `json:"min,omitempty"` // int type only (0 = use the global minimum of 1)
-	Max         int    `json:"max,omitempty"` // int type only (0 = no upper bound)
+	Min         int    `json:"min,omitempty"`        // int type only (0 = use the global minimum of 1)
+	Max         int    `json:"max,omitempty"`        // int type only (0 = no upper bound)
+	AllowZero   bool   `json:"allow_zero,omitempty"` // int type only: 0 is a valid value (usually "off")
 }
 
 // Keys of known settings.
 const (
 	KeyMCPToolCallTimeout = "mcp_tool_call_timeout"
 	KeyMCPMaxToolRounds   = "mcp_max_tool_call_rounds"
+	KeyMCPSearchThreshold = "mcp_search_mode_threshold"
 	KeyGroupDebateTimeout = "group_debate_timeout_api"
 	KeyGroupMaxTurnsAPI   = "group_max_turns_api"
 	KeyGroupMaxTurnsMCP   = "group_max_turns_mcp"
@@ -52,6 +54,8 @@ const (
 var Defs = []Def{
 	{Key: KeyMCPToolCallTimeout, Section: "MCP", Label: "Tool-call timeout", Type: TypeDuration, Default: "10m",
 		Description: "How long an MCP agent or group tool waits before aborting. Progress pings keep the client alive meanwhile."},
+	{Key: KeyMCPSearchThreshold, Section: "MCP", Label: "Search mode above N tools", Type: TypeInt, Default: "0",
+		Description: "When a caller's /mcp tool list would have more than this many tools, it gets search_tools + call_tool instead of the full list. 0 never switches automatically; clients can still opt in with /mcp?mode=search (or out with ?mode=full).", AllowZero: true, Max: 100000},
 	{Key: KeyMCPMaxToolRounds, Section: "MCP Chat", Label: "Max tool-call rounds", Type: TypeInt, Default: "10",
 		Description: "Max LLM ↔ tool iterations per MCP chat request before stopping.", Min: 1, Max: 50},
 	{Key: KeyGroupDebateTimeout, Section: "Group debates", Label: "Debate timeout (API / web)", Type: TypeDuration, Default: "10m",
@@ -217,8 +221,12 @@ func Validate(key, value string) string {
 		if err != nil {
 			return fmt.Sprintf("%s must be an integer", key)
 		}
-		if n < 1 || (d.Min > 0 && n < d.Min) {
-			return fmt.Sprintf("%s must be >= %d", key, max(1, d.Min))
+		lower := max(1, d.Min)
+		if d.AllowZero && d.Min == 0 {
+			lower = 0
+		}
+		if n < lower {
+			return fmt.Sprintf("%s must be >= %d", key, lower)
 		}
 		if d.Max > 0 && n > d.Max {
 			return fmt.Sprintf("%s must be <= %d", key, d.Max)

@@ -4,8 +4,11 @@ import { useEffect, useState, useCallback } from "react";
 import type { AdminLLMModel } from "@/lib/types";
 import { getAdminLLMs, deleteAdminLLM, createAdminLLM, updateAdminLLM } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { PageHeader, EmptyPanel } from "@/components/admin/PageHeader";
+import { Brain as BrainIcon } from "lucide-react";
+import { useT } from "@/lib/i18n";
 import { LLMForm } from "@/components/admin/LLMForm";
-import { Plus, Pencil, Trash2, ArrowLeft } from "lucide-react";
+import { Plus, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { AdminTableSkeleton } from "@/components/admin/AdminTableSkeleton";
 
@@ -19,6 +22,7 @@ const roleLabels: Record<string, string> = {
 };
 
 export default function AdminLLMPage() {
+  const t = useT();
   const [models, setModels] = useState<AdminLLMModel[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingModel, setEditingModel] = useState<AdminLLMModel | null>(null);
@@ -70,16 +74,10 @@ export default function AdminLLMPage() {
   if (creatingModel || editingModel) {
     return (
       <div>
-        <button
-          onClick={() => { setEditingModel(null); setCreatingModel(false); }}
-          className="mb-4 flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to LLM models
-        </button>
-        <h1 className="mb-6 text-2xl font-bold">
-          {editingModel ? `Edit: ${editingModel.name}` : "New LLM model"}
-        </h1>
+        <PageHeader
+          back={{ label: "Back to LLM models", onClick: () => { setEditingModel(null); setCreatingModel(false); } }}
+          title={editingModel ? `Edit: ${editingModel.name}` : "New LLM model"}
+        />
         <LLMForm
           model={editingModel || undefined}
           onSave={handleSave}
@@ -91,13 +89,18 @@ export default function AdminLLMPage() {
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-2xl font-bold">LLM Models</h1>
-        <Button onClick={() => setCreatingModel(true)} size="sm">
-          <Plus className="mr-1 h-4 w-4" />
-          New model
-        </Button>
-      </div>
+      <PageHeader
+        title="LLM Models"
+        description={t("admin.llm.description")}
+        actions={
+          <>
+            <Button onClick={() => setCreatingModel(true)} size="sm">
+            <Plus className="mr-1 h-4 w-4" />
+            New model
+            </Button>
+          </>
+        }
+      />
 
       {loading ? (
         <AdminTableSkeleton columns={5} rows={3} />
@@ -133,16 +136,16 @@ export default function AdminLLMPage() {
                     <span className="rounded bg-muted px-2 py-0.5 text-xs">{roleLabels[model.role] || model.role}</span>
                   </td>
                   <td className="px-4 py-3">
-                    <span className={`rounded px-2 py-0.5 text-xs ${model.enabled && model.provider_enabled ? "bg-green-500/10 text-green-600" : "bg-red-500/10 text-red-600"}`}>
+                    <span className={`pill ${model.enabled && model.provider_enabled ? "pill-success" : "pill-danger"}`}>
                       {!model.enabled ? "Inactive" : model.provider_enabled ? "Active" : "Provider disabled"}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right">
                     <div className="flex items-center justify-end gap-1">
-                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingModel(model)}>
+                      <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Edit ${model.name}`} onClick={() => setEditingModel(model)}>
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>
-                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => handleDelete(model.id)}>
+                      <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" aria-label={`Delete ${model.name}`} onClick={() => handleDelete(model.id)}>
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
                     </div>
@@ -152,7 +155,7 @@ export default function AdminLLMPage() {
             </tbody>
           </table>
           {models.length === 0 && (
-            <div className="px-4 py-8 text-center text-muted-foreground">No LLM models configured</div>
+            <EmptyPanel icon={BrainIcon} title="No LLM models configured" action={<Button size="sm" variant="outline" onClick={() => setCreatingModel(true)}><Plus className="mr-1 h-4 w-4" />New model</Button>} />
           )}
         </div>
       )}

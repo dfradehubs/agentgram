@@ -40,6 +40,7 @@ type AdminDeps struct {
 	AgentRepo       repository.AgentRepository
 	MCPRepo         repository.MCPServerRepository
 	SkillRepo       repository.SkillRepository
+	ToolsetRepo     repository.ToolsetRepository
 	AuditEventRepo  repository.AuditEventRepository
 	UserRepo        repository.UserRepository
 	AuditRepo       repository.AuditRepository
@@ -137,6 +138,9 @@ func SetupRoutes(cfg *config.Config, registry *agents.Registry, sessionStore sto
 	var mcpServerHandler *mcpserver.Handler
 	if cfg.MCPServer.Enabled {
 		mcpServerHandler = mcpserver.NewHandler(registry, mcpRegistry, sessionStore, adminDeps.UserService, adminDeps.GroupRepo, adminDeps.SkillRepo, oidcClient, cfg, logger, adminDeps.LangfuseTracer, adminDeps.OAuth2Manager, adminDeps.MCPRepo, llmRepo, adminDeps.SettingsService, adminDeps.AuditEventRepo, adminDeps.RedisClient)
+		if adminDeps.ToolsetRepo != nil {
+			mcpServerHandler.SetToolsetRepo(adminDeps.ToolsetRepo)
+		}
 
 		// Public: OAuth2 Protected Resource Metadata (RFC 9728)
 		// Serve at both root and path-based locations per RFC 9728 Section 3.1:
@@ -192,9 +196,16 @@ func SetupRoutes(cfg *config.Config, registry *agents.Registry, sessionStore sto
 			r.Post("/", mcpServerHandler.HandleMCP)
 			r.Get("/", mcpServerHandler.HandleGet)
 			r.Delete("/", mcpServerHandler.HandleSessionTerminate)
+
+			// Toolsets: the same endpoint narrowed to an admin-defined slice of
+			// the catalog. Same token audience (the resource is the host), same
+			// sessions, same permissions.
+			r.Post("/t/{toolset}", mcpServerHandler.HandleToolsetMCP)
+			r.Get("/t/{toolset}", mcpServerHandler.HandleGet)
+			r.Delete("/t/{toolset}", mcpServerHandler.HandleSessionTerminate)
 		})
 
-		logger.Info("MCP server endpoint enabled", zap.String("path", "/mcp"))
+		logger.Info("MCP server endpoint enabled", zap.String("path", "/mcp"), zap.String("toolsets", "/mcp/t/{toolset}"))
 	}
 
 	// Public auth providers endpoint

@@ -7,8 +7,12 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-plex-sans);
+  --font-mono: var(--font-plex-mono);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-nav: var(--nav);
+  --color-nav-foreground: var(--nav-foreground);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -48,7 +52,8 @@
 }
 
 body {
-  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+  font-family: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+  font-feature-settings: "ss01";
 }
 
 /* Scrollbar styling */
@@ -62,7 +67,7 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: oklch(0.7 0 0 / 30%);
+  background: rgb(100 116 139 / 30%);
   border-radius: 3px;
 }
 
@@ -70,73 +75,114 @@ body {
   background: oklch(0.6 0 0 / 50%);
 }
 
+/*
+ * Enterprise console palette: navy navigation, light slate content, one solid
+ * blue accent. Navigation surfaces re-scope the same tokens (.nav-scope) so
+ * every component rendered inside the sidebar adapts without per-component
+ * dark variants.
+ */
 :root {
-  --radius: 0.625rem;
-  --background: oklch(0.985 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.965 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.965 0.002 260);
-  --muted-foreground: oklch(0.45 0 0);
-  --accent: oklch(0.955 0.002 260);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.915 0.002 260);
-  --input: oklch(0.915 0.002 260);
-  --ring: oklch(0.55 0.15 270);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.975 0.002 260);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.955 0.002 260);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.915 0.002 260);
-  --sidebar-ring: oklch(0.55 0.15 270);
+  --radius: 0.5rem;
+  --background: #f5f7fa;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+  --primary: #2563eb;
+  --primary-foreground: #ffffff;
+  --secondary: #eef2f7;
+  --secondary-foreground: #0f172a;
+  --muted: #eef2f7;
+  --muted-foreground: #64748b;
+  --accent: #eef2f7;
+  --accent-foreground: #0f172a;
+  --destructive: #dc2626;
+  --success: #16a34a;
+  --warning: #d97706;
+  --border: #e2e8f0;
+  --input: #d5dde8;
+  --ring: #2563eb;
+  --chart-1: #2563eb;
+  --chart-2: #0ea5e9;
+  --chart-3: #10b981;
+  --chart-4: #f59e0b;
+  --chart-5: #8b5cf6;
+  --nav: #0f1b2d;
+  --nav-foreground: #ffffff;
+  --sidebar: #0f1b2d;
+  --sidebar-foreground: #ffffff;
+  --sidebar-primary: #2563eb;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #1d2d45;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #1d2d45;
+  --sidebar-ring: #3b82f6;
 }
 
 .dark {
-  --background: oklch(0.13 0.005 265);
-  --foreground: oklch(0.95 0 0);
-  --card: oklch(0.16 0.005 265);
-  --card-foreground: oklch(0.95 0 0);
-  --popover: oklch(0.16 0.005 265);
-  --popover-foreground: oklch(0.95 0 0);
-  --primary: oklch(0.93 0 0);
-  --primary-foreground: oklch(0.16 0.005 265);
-  --secondary: oklch(0.22 0.005 265);
-  --secondary-foreground: oklch(0.93 0 0);
-  --muted: oklch(0.22 0.005 265);
-  --muted-foreground: oklch(0.7 0 0);
-  --accent: oklch(0.2 0.008 265);
-  --accent-foreground: oklch(0.93 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(0.25 0.005 265);
-  --input: oklch(0.25 0.005 265);
-  --ring: oklch(0.55 0.15 270);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.15 0.005 265);
-  --sidebar-foreground: oklch(0.95 0 0);
-  --sidebar-primary: oklch(0.55 0.2 270);
-  --sidebar-primary-foreground: oklch(0.95 0 0);
-  --sidebar-accent: oklch(0.2 0.008 265);
-  --sidebar-accent-foreground: oklch(0.93 0 0);
-  --sidebar-border: oklch(0.25 0.005 265);
-  --sidebar-ring: oklch(0.55 0.15 270);
+  --background: #0b1220;
+  --foreground: #e2e8f0;
+  --card: #111a2b;
+  --card-foreground: #e2e8f0;
+  --popover: #111a2b;
+  --popover-foreground: #e2e8f0;
+  --primary: #3b82f6;
+  --primary-foreground: #ffffff;
+  --secondary: #1a2436;
+  --secondary-foreground: #e2e8f0;
+  --muted: #162033;
+  --muted-foreground: #8b9ab0;
+  --accent: #1a2436;
+  --accent-foreground: #f1f5f9;
+  --destructive: #ef4444;
+  --success: #22c55e;
+  --warning: #f59e0b;
+  --border: #1f2a3d;
+  --input: #2a3850;
+  --ring: #3b82f6;
+  --chart-1: #3b82f6;
+  --chart-2: #38bdf8;
+  --chart-3: #34d399;
+  --chart-4: #fbbf24;
+  --chart-5: #a78bfa;
+  --nav: #08111f;
+  --nav-foreground: #ffffff;
+  --sidebar: #08111f;
+  --sidebar-foreground: #ffffff;
+  --sidebar-primary: #3b82f6;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #15233a;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #15233a;
+  --sidebar-ring: #3b82f6;
+}
+
+/* Navigation surfaces: same component tokens, navy values. */
+.nav-scope {
+  --background: var(--nav);
+  --foreground: #ffffff;
+  --card: #13233a;
+  --card-foreground: #ffffff;
+  --muted: rgba(255, 255, 255, 0.06);
+  --muted-foreground: #8fa0b8;
+  --accent: #1d2d45;
+  --accent-foreground: #ffffff;
+  --secondary: #1d2d45;
+  --secondary-foreground: #ffffff;
+  --border: #1d2d45;
+  --input: #24364f;
+  --ring: #3b82f6;
+  background: var(--nav);
+  color: #ffffff;
+  color-scheme: dark;
+}
+.dark .nav-scope {
+  --card: #0f1b2d;
+  --accent: #15233a;
+  --secondary: #15233a;
+  --border: #15233a;
+  --input: #1d2d45;
 }
 
 @layer base {
@@ -223,4 +269,148 @@ button:focus-visible, [role="button"]:focus-visible {
     min-height: unset;
     min-width: unset;
   }
+}
+
+/* ── Console building blocks ─────────────────────────────────────────── */
+
+/* Data tables in the console: one look for every admin list. */
+.console-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.8125rem;
+}
+.console-table thead th {
+  background: color-mix(in srgb, var(--muted) 60%, var(--card));
+  color: var(--muted-foreground);
+  font-weight: 500;
+  font-size: 0.75rem;
+  text-align: left;
+  padding: 0.55rem 0.9rem;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.console-table thead th.text-right {
+  text-align: right;
+}
+.console-table tbody td {
+  padding: 0.6rem 0.9rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+.console-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.console-table tbody tr:hover td {
+  background: color-mix(in srgb, var(--primary) 3%, transparent);
+}
+
+/* Admin pages: every legacy list table gets the console table look. */
+.admin-content table:not(.console-table) {
+  width: 100%;
+  font-size: 0.8125rem;
+}
+.admin-content table:not(.console-table) thead {
+  background: color-mix(in srgb, var(--muted) 60%, var(--card)) !important;
+}
+.admin-content table:not(.console-table) thead th {
+  color: var(--muted-foreground);
+  font-weight: 500;
+  font-size: 0.75rem;
+  padding-top: 0.55rem !important;
+  padding-bottom: 0.55rem !important;
+  border-bottom: 1px solid var(--border);
+}
+.admin-content table:not(.console-table) tbody td {
+  padding-top: 0.6rem !important;
+  padding-bottom: 0.6rem !important;
+}
+.admin-content .rounded-lg.border:has(> table) {
+  background: var(--card);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
+}
+.admin-content input:not([type="checkbox"]):not([type="radio"]),
+.admin-content select,
+.admin-content textarea {
+  background-color: var(--card);
+  border-color: var(--input);
+}
+.admin-content input:focus-visible,
+.admin-content select:focus-visible,
+.admin-content textarea:focus-visible {
+  outline: none;
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 18%, transparent);
+}
+
+/* Status pills */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 999px;
+  padding: 0.1rem 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.pill-success { background: color-mix(in srgb, var(--success) 12%, transparent); color: var(--success); }
+.pill-warning { background: color-mix(in srgb, var(--warning) 14%, transparent); color: var(--warning); }
+.pill-danger { background: color-mix(in srgb, var(--destructive) 12%, transparent); color: var(--destructive); }
+.pill-info { background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); }
+.pill-neutral { background: var(--muted); color: var(--muted-foreground); }
+
+/* Markdown tables and code inside chat answers */
+.chat-prose table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  overflow: hidden;
+  font-size: 0.8125rem;
+  margin: 0.5rem 0;
+}
+.chat-prose thead th {
+  background: color-mix(in srgb, var(--muted) 70%, var(--card));
+  color: var(--muted-foreground);
+  font-weight: 500;
+  text-align: left;
+  padding: 0.45rem 0.75rem;
+}
+.chat-prose tbody td {
+  padding: 0.45rem 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+/* Page titles: one size for every console page, whatever the page markup. */
+.admin-content h1,
+.page-title {
+  font-size: 1.3rem;
+  line-height: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--foreground);
+}
+.admin-content h2 {
+  letter-spacing: -0.005em;
+}
+
+/* Console form sections: each logical group of fields sits in a card. */
+.form-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  border: 1px solid var(--border);
+  background: var(--card);
+  border-radius: 0.5rem;
+  padding: 1rem 1.125rem 1.125rem;
+}
+.form-section-title {
+  margin-bottom: -0.25rem;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
 }

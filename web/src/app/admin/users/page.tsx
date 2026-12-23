@@ -13,6 +13,7 @@ import {
   revokeSlackUserGitHub,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/admin/PageHeader";
 import { toast } from "sonner";
 import { Plus, Trash2, KeyRound, MessageSquare } from "lucide-react";
 import { AdminTableSkeleton } from "@/components/admin/AdminTableSkeleton";
@@ -130,12 +131,10 @@ export default function AdminUsersPage() {
     <div className="space-y-8">
       {/* SSO Users */}
       <div>
-        <div className="mb-6">
-          <h1 className="text-2xl font-bold">Users</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Users are created automatically when they sign in. Here you can manage their roles.
-          </p>
-        </div>
+        <PageHeader
+          title="Users"
+          description="Users are created automatically when they sign in. Here you can manage their roles."
+        />
 
         {loading ? (
           <AdminTableSkeleton columns={4} rows={5} />
@@ -203,8 +202,8 @@ export default function AdminUsersPage() {
       <div>
         <div className="mb-4 flex items-center justify-between">
           <div>
-            <h2 className="flex items-center gap-2 text-lg font-semibold">
-              <KeyRound className="h-5 w-5" />
+            <h2 className="flex items-center gap-2 text-[15px] font-semibold">
+              <KeyRound className="h-4 w-4 text-muted-foreground" />
               Basic Auth Users
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -314,8 +313,8 @@ export default function AdminUsersPage() {
       {/* Slack Linked Accounts */}
       <div>
         <div className="mb-4">
-          <h2 className="flex items-center gap-2 text-lg font-semibold">
-            <MessageSquare className="h-5 w-5" />
+          <h2 className="flex items-center gap-2 text-[15px] font-semibold">
+            <MessageSquare className="h-4 w-4 text-muted-foreground" />
             Linked Slack accounts
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -343,7 +342,7 @@ export default function AdminUsersPage() {
                   <td className="px-4 py-3 font-mono text-xs text-muted-foreground">{link.slack_user_id}</td>
                   <td className="px-4 py-3">
                     {link.has_github ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-green-500/10 px-2 py-0.5 text-xs text-green-500">Connected</span>
+                      <span className="pill pill-success">Connected</span>
                     ) : (
                       <span className="text-xs text-muted-foreground">—</span>
                     )}

@@ -3,10 +3,43 @@
 import { memo, useState, useCallback, useMemo } from "react";
 import type { ToolCall } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
-import { ChevronDown, ChevronRight, Loader2, Wrench, BarChart2, Sparkles } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Loader2, Wrench, BarChart2, Sparkles, XCircle } from "lucide-react";
+import { useT } from "@/lib/i18n";
 import { detectChartData } from "@/lib/chart-detection";
 import type { ChartData } from "@/lib/types";
 import { ChartBlock } from "./ChartBlock";
+
+// argsPreview renders the call arguments as one compact line
+// (`index=logs-x query="error"`), for the collapsed tool-call header.
+export function argsPreview(raw: string, max = 90): string {
+  if (!raw) return "";
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const parts = Object.entries(parsed).map(([k, v]) => {
+        const val = typeof v === "string" ? (/\s/.test(v) ? JSON.stringify(v) : v) : JSON.stringify(v);
+        return `${k}=${val}`;
+      });
+      const line = parts.join(" ");
+      return line.length > max ? line.slice(0, max - 1) + "…" : line;
+    }
+  } catch {
+    // not JSON: fall through
+  }
+  const flat = raw.replace(/\s+/g, " ").trim();
+  return flat.length > max ? flat.slice(0, max - 1) + "…" : flat;
+}
+
+// isErrorResult recognises the error envelopes tools and the gateway return.
+function isErrorResult(raw?: string): boolean {
+  if (!raw) return false;
+  try {
+    const parsed = JSON.parse(raw);
+    return !!(parsed && typeof parsed === "object" && (parsed.isError === true || parsed.error));
+  } catch {
+    return /^(error|denied)\b/i.test(raw.trim());
+  }
+}
 
 function formatContent(raw: string): string {
   try {
@@ -29,6 +62,9 @@ export const ToolCallBlock = memo(function ToolCallBlock({
   const [showChart, setShowChart] = useState(false);
   const [isExtractingChart, setIsExtractingChart] = useState(false);
   const [extractError, setExtractError] = useState<string | null>(null);
+  const t = useT();
+  const preview = useMemo(() => argsPreview(toolCall.args), [toolCall.args]);
+  const failed = toolCall.isComplete && isErrorResult(toolCall.result);
 
   // Detect chartable data from the result (heuristic, instant, memoized)
   const detectedChart = useMemo(
@@ -76,46 +112,58 @@ export const ToolCallBlock = memo(function ToolCallBlock({
   }, [toolCall.result]);
 
   return (
-    <div className="rounded-lg border bg-muted/30 text-xs">
+    <div data-testid="tool-call" className="overflow-hidden rounded-lg border bg-card text-xs shadow-[0_1px_2px_rgb(15_23_42/0.04)]">
       <button
         onClick={() => setIsExpanded(!isExpanded)}
-        className="flex w-full items-center gap-2 px-3 py-2 text-left"
+        aria-expanded={isExpanded}
+        className="flex w-full items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-muted/50"
       >
-        <Wrench className="h-3.5 w-3.5 text-muted-foreground" />
-        <span className="font-medium">{toolCall.toolName}</span>
+        {isExpanded ? (
+          <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
+        ) : (
+          <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" />
+        )}
+        <Wrench className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        <span className="shrink-0 font-semibold text-foreground">{toolCall.toolName}</span>
         {serverLabel && (
-          <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
+          <Badge variant="outline" className="h-4 shrink-0 px-1.5 text-[10px] font-normal">
             {serverLabel}
           </Badge>
         )}
-        {!toolCall.isComplete && (
-          <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
-        )}
-        {toolCall.isComplete && (
-          <Badge variant="secondary" className="ml-auto h-4 px-1.5 text-[10px]">
-            completed
-          </Badge>
-        )}
-        {isExpanded ? (
-          <ChevronDown className="ml-auto h-3 w-3 text-muted-foreground" />
-        ) : (
-          <ChevronRight className="ml-auto h-3 w-3 text-muted-foreground" />
-        )}
+        {preview && <code className="min-w-0 truncate font-mono text-[11px] text-muted-foreground">{preview}</code>}
+        <span className="ml-auto flex shrink-0 items-center gap-1 pl-2">
+          {!toolCall.isComplete ? (
+            <span className="flex items-center gap-1 text-muted-foreground">
+              <Loader2 className="h-3 w-3 animate-spin" />
+              {t("tool.running")}
+            </span>
+          ) : failed ? (
+            <span className="flex items-center gap-1 font-medium text-destructive">
+              <XCircle className="h-3 w-3" />
+              {t("tool.failed")}
+            </span>
+          ) : (
+            <span className="flex items-center gap-1 font-medium text-success">
+              <Check className="h-3 w-3" />
+              {t("tool.done")}
+            </span>
+          )}
+        </span>
       </button>
       {isExpanded && (
-        <div className="border-t px-3 py-2">
+        <div className="border-t bg-muted/30 px-3 py-2.5">
           {toolCall.args && (
             <div className="mb-2">
-              <span className="font-medium text-muted-foreground">Args:</span>
-              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-background p-2 text-[11px]">
+              <span className="text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">{t("tool.arguments")}</span>
+              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-card p-2 font-mono text-[11px]">
                 {formatContent(toolCall.args)}
               </pre>
             </div>
           )}
           {toolCall.result && (
             <div>
-              <span className="font-medium text-muted-foreground">Result:</span>
-              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-background p-2 text-[11px]">
+              <span className="text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">{t("tool.result")}</span>
+              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-card p-2 font-mono text-[11px]">
                 {formatContent(toolCall.result)}
               </pre>
             </div>

@@ -133,8 +133,8 @@ multi-agent context delta (`proxy.PrepareMessagesForMultiAgent`). Key pieces:
 
 ## Administration tools on the MCP facade
 
-`/mcp` also exposes the administration surface as 14 `admin_*` tools (agent and
-MCP-server CRUD for editors; delete, audit, observability and global settings for
+`/mcp` also exposes the administration surface as 20 `admin_*` tools (agent,
+MCP-server and toolset CRUD and tool-policy evaluation for editors; delete, audit, observability and global settings for
 admins). Key pieces:
 
 - **`mcpserver/admin.go`**: declarative `adminTools` table (`{name, method, path,

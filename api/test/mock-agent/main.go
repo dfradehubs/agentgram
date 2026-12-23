@@ -46,6 +46,10 @@ func main() {
 	mux.HandleFunc("/chat", handleRESTChat)
 	mux.HandleFunc("/query/stream", handleRESTChat)
 
+	// Always-failing REST endpoint: register an agent on it to exercise the
+	// upstream-error path (RUN_ERROR → error banner) end to end.
+	mux.HandleFunc("/chat/error", handleRESTChatError)
+
 	// Sessions endpoints
 	mux.HandleFunc("/api/sessions", handleSessions)
 	mux.HandleFunc("/api/sessions/", handleSessionByID)
@@ -64,6 +68,7 @@ func main() {
 	log.Printf("  GET  /health - Health check")
 	log.Printf("  POST /chat - REST streaming (SSE)")
 	log.Printf("  POST /query/stream - REST streaming (SSE)")
+	log.Printf("  POST /chat/error - REST agent that always fails (503)")
 	log.Printf("  GET  /api/sessions - List sessions")
 	log.Printf("  GET  /api/sessions/{id} - Get session")
 	log.Printf("  PATCH  /api/sessions/{id} - Rename session")
@@ -160,25 +165,34 @@ func handleRESTChat(w http.ResponseWriter, r *http.Request) {
 		"session_id": session.SessionID,
 	})
 
-	// Simulate tool calls before the text response
-	toolID := fmt.Sprintf("tool-%d", time.Now().UnixNano())
-	sendSSEWithEvent(w, flusher, "tool_start", map[string]interface{}{
-		"tool_id":   toolID,
-		"tool_name": "SearchTool",
-	})
-	time.Sleep(100 * time.Millisecond)
-	sendSSEWithEvent(w, flusher, "tool_input", map[string]interface{}{
-		"tool_id":   toolID,
-		"tool_name": "SearchTool",
-		"args":      map[string]interface{}{"query": userMessage},
-	})
-	time.Sleep(300 * time.Millisecond)
-	sendSSEWithEvent(w, flusher, "tool_result", map[string]interface{}{
-		"tool_id":   toolID,
-		"tool_name": "SearchTool",
-		"result":    fmt.Sprintf("Found 3 results for: %s", userMessage),
-		"is_error":  false,
-	})
+	// Simulate tool calls before the text response. One SearchTool call by
+	// default; a message asking for "several tools" also runs ProcessTool.
+	tools := []struct{ name, result string }{
+		{"SearchTool", fmt.Sprintf("Found 3 results for: %s", userMessage)},
+	}
+	if strings.Contains(strings.ToLower(userMessage), "several tools") {
+		tools = append(tools, struct{ name, result string }{"ProcessTool", "Processed 3 records"})
+	}
+	for _, tool := range tools {
+		toolID := fmt.Sprintf("tool-%d", time.Now().UnixNano())
+		sendSSEWithEvent(w, flusher, "tool_start", map[string]interface{}{
+			"tool_id":   toolID,
+			"tool_name": tool.name,
+		})
+		time.Sleep(100 * time.Millisecond)
+		sendSSEWithEvent(w, flusher, "tool_input", map[string]interface{}{
+			"tool_id":   toolID,
+			"tool_name": tool.name,
+			"args":      map[string]interface{}{"query": userMessage},
+		})
+		time.Sleep(300 * time.Millisecond)
+		sendSSEWithEvent(w, flusher, "tool_result", map[string]interface{}{
+			"tool_id":   toolID,
+			"tool_name": tool.name,
+			"result":    tool.result,
+			"is_error":  false,
+		})
+	}
 
 	// Send text response as content_delta events (after tool calls)
 	for i, word := range words {
@@ -201,6 +215,16 @@ func handleRESTChat(w http.ResponseWriter, r *http.Request) {
 	// Store assistant message in session
 	addMessageToSession(ctx, session.SessionID, "user", userMessage)
 	addMessageToSession(ctx, session.SessionID, "assistant", response)
+}
+
+func handleRESTChatError(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	json.NewEncoder(w).Encode(map[string]string{"error": "mock upstream unavailable"})
 }
 
 func sendSSE(w http.ResponseWriter, flusher http.Flusher, data interface{}) {
@@ -233,12 +257,16 @@ type Message struct {
 	Content string `json:"content"`
 }
 
+// Keys are namespaced: the mock usually shares Redis with the API, whose
+// session store uses the same "session:" / "user_sessions:" shapes.
+const keyPrefix = "mock_agent:"
+
 func sessionKey(sessionID string) string {
-	return "session:" + sessionID
+	return keyPrefix + "session:" + sessionID
 }
 
 func userSessionsKey(userID, agentID string) string {
-	return "user_sessions:" + userID + ":" + agentID
+	return keyPrefix + "user_sessions:" + userID + ":" + agentID
 }
 
 func handleSessions(w http.ResponseWriter, r *http.Request) {

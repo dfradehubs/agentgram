@@ -194,6 +194,68 @@ definitions:
           $ref: '#/definitions/github_com_dfradehubs_agentgram-api_internal_models.InheritedPermission'
         type: array
     type: object
+  github_com_dfradehubs_agentgram-api_internal_models.MCPToolCondition:
+    properties:
+      op:
+        type: string
+      param:
+        type: string
+      value:
+        type: string
+      values:
+        items:
+          type: string
+        type: array
+    type: object
+  github_com_dfradehubs_agentgram-api_internal_models.MCPToolPolicy:
+    properties:
+      annotation_overrides:
+        additionalProperties:
+          type: string
+        description: |-
+          AnnotationOverrides maps an upstream tool name (exact, not a pattern) to
+          "read_only" or "destructive".
+        type: object
+      read_only_groups:
+        items:
+          type: string
+        type: array
+      read_only_users:
+        items:
+          type: string
+        type: array
+      rules:
+        items:
+          $ref: '#/definitions/github_com_dfradehubs_agentgram-api_internal_models.MCPToolRule'
+        type: array
+    type: object
+  github_com_dfradehubs_agentgram-api_internal_models.MCPToolRule:
+    properties:
+      cel:
+        description: |-
+          CEL is a boolean expression over args, tool, server and user
+          ({email, groups}), e.g. `size(args.query) < 500 && args.env != 'prod'`.
+        type: string
+      conditions:
+        items:
+          $ref: '#/definitions/github_com_dfradehubs_agentgram-api_internal_models.MCPToolCondition'
+        type: array
+      effect:
+        type: string
+      groups:
+        items:
+          type: string
+        type: array
+      message:
+        description: Message is returned to the caller when the rule denies a call.
+        type: string
+      pattern:
+        type: string
+      users:
+        items:
+          type: string
+        type: array
+    type: object
   github_com_dfradehubs_agentgram-api_internal_models.PollingConfig:
     properties:
       interval_ms:
@@ -297,6 +359,23 @@ definitions:
       response:
         additionalProperties: true
         type: object
+    type: object
+  github_com_dfradehubs_agentgram-api_internal_models.Toolset:
+    properties:
+      created_at:
+        type: string
+      description:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      tools:
+        items:
+          type: string
+        type: array
+      updated_at:
+        type: string
     type: object
   internal_handlers.AdminAgentRequest:
     properties:
@@ -429,6 +508,19 @@ definitions:
       summarize_threshold:
         type: number
     type: object
+  internal_handlers.AdminToolsetRequest:
+    properties:
+      description:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      tools:
+        items:
+          type: string
+        type: array
+    type: object
   internal_handlers.FeatureFlags:
     properties:
       summarizer_enabled:
@@ -453,6 +545,37 @@ definitions:
         type: string
       provider:
         type: string
+    type: object
+  internal_handlers.ToolPolicyEvaluateRequest:
+    properties:
+      arguments:
+        additionalProperties: true
+        type: object
+      email:
+        type: string
+      groups:
+        items:
+          type: string
+        type: array
+      tool:
+        type: string
+      tool_policy:
+        allOf:
+        - $ref: '#/definitions/github_com_dfradehubs_agentgram-api_internal_models.MCPToolPolicy'
+        description: |-
+          ToolPolicy, when set, is evaluated instead of the stored one, so the
+          admin can test a policy before saving it.
+    type: object
+  internal_handlers.ToolPolicyEvaluateResponse:
+    properties:
+      allowed:
+        type: boolean
+      message:
+        type: string
+      reason:
+        type: string
+      rule:
+        type: integer
     type: object
   internal_handlers.UserResponse:
     properties:
@@ -659,6 +782,49 @@ paths:
       summary: Update an agent (admin)
       tags:
       - admin-agents
+  /api/admin/mcp/{id}/tool-policy/evaluate:
+    post:
+      consumes:
+      - application/json
+      description: Decides whether a caller (email + groups) may call a tool of the
+        server with the given arguments, under the stored tool policy or the unsaved
+        one in the body. Nothing is sent upstream.
+      parameters:
+      - description: MCP server ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Call to evaluate
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handlers.ToolPolicyEvaluateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_handlers.ToolPolicyEvaluateResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Test an MCP server tool policy
+      tags:
+      - admin-mcp
   /api/admin/settings:
     get:
       description: Returns every known runtime setting with its definition and current
@@ -707,6 +873,148 @@ paths:
       summary: Update runtime settings
       tags:
       - admin
+  /api/admin/toolsets:
+    get:
+      description: 'Every toolset: a named slice of the MCP catalog served at /mcp/t/{id}.'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              items:
+                $ref: '#/definitions/github_com_dfradehubs_agentgram-api_internal_models.Toolset'
+              type: array
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List toolsets
+      tags:
+      - admin-toolsets
+    post:
+      consumes:
+      - application/json
+      description: tools are glob patterns over published tool names (e.g. mcp_kubernetes__get_*,
+        ask_logs-agent, skill__*). Role editor.
+      parameters:
+      - description: Toolset
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handlers.AdminToolsetRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/github_com_dfradehubs_agentgram-api_internal_models.Toolset'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Create a toolset
+      tags:
+      - admin-toolsets
+  /api/admin/toolsets/{id}:
+    delete:
+      description: Role admin. Clients connected to /mcp/t/{id} stop working.
+      parameters:
+      - description: Toolset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Delete a toolset
+      tags:
+      - admin-toolsets
+    get:
+      parameters:
+      - description: Toolset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_dfradehubs_agentgram-api_internal_models.Toolset'
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get a toolset
+      tags:
+      - admin-toolsets
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Toolset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Toolset
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handlers.AdminToolsetRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_dfradehubs_agentgram-api_internal_models.Toolset'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Replace a toolset
+      tags:
+      - admin-toolsets
   /api/agents:
     get:
       description: Returns only the agents the authenticated user has access to. Admins

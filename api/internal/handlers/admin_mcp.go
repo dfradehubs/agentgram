@@ -59,6 +59,10 @@ type AdminMCPRequest struct {
 	// APIKeyRules nil means "leave existing rules untouched" on update.
 	AuthHeaderName string                 `json:"auth_header_name"`
 	APIKeyRules    []models.MCPAPIKeyRule `json:"api_key_rules"`
+
+	// ToolPolicy narrows which tools each caller can use. Nil means "leave the
+	// existing policy untouched" on update; send {} to clear it.
+	ToolPolicy *models.MCPToolPolicy `json:"tool_policy"`
 }
 
 // validateMCPAuth validates the bearer-mode auth header and API key rules.
@@ -87,6 +91,9 @@ func validateMCPAuth(req *AdminMCPRequest) string {
 			return fmt.Sprintf("duplicate api_key_rules entry: %s %s", rule.SubjectType, rule.Subject)
 		}
 		seen[key] = struct{}{}
+	}
+	if err := req.ToolPolicy.Validate(); err != nil {
+		return fmt.Sprintf("invalid tool_policy: %s", err.Error())
 	}
 	return ""
 }
@@ -171,6 +178,7 @@ func (h *AdminMCPHandler) CreateMCPServer(w http.ResponseWriter, r *http.Request
 		BearerToken:         req.BearerToken,
 		AuthHeaderName:      req.AuthHeaderName,
 		APIKeyRules:         req.APIKeyRules,
+		ToolPolicy:          req.ToolPolicy,
 	}
 
 	if server.GetAuthType() == models.MCPAuthOAuth2 && h.oauth2Mgr != nil {
@@ -274,6 +282,7 @@ func (h *AdminMCPHandler) UpdateMCPServer(w http.ResponseWriter, r *http.Request
 		BearerToken:         req.BearerToken,
 		AuthHeaderName:      req.AuthHeaderName,
 		APIKeyRules:         req.APIKeyRules,
+		ToolPolicy:          req.ToolPolicy,
 	}
 
 	if server.GetAuthType() == models.MCPAuthOAuth2 && h.oauth2Mgr != nil {
@@ -321,6 +330,14 @@ func (h *AdminMCPHandler) UpdateMCPServer(w http.ResponseWriter, r *http.Request
 		if err := h.mcpRepo.ReplaceAPIKeyRules(r.Context(), id, req.APIKeyRules); err != nil {
 			h.logger.Error("replace mcp api key rules failed", zap.Error(err))
 			http.Error(w, `{"error":"failed to update api key rules"}`, http.StatusInternalServerError)
+			return
+		}
+	}
+
+	if req.ToolPolicy != nil {
+		if err := h.mcpRepo.SetToolPolicy(r.Context(), id, req.ToolPolicy); err != nil {
+			h.logger.Error("set mcp tool policy failed", zap.Error(err))
+			http.Error(w, `{"error":"failed to update tool policy"}`, http.StatusInternalServerError)
 			return
 		}
 	}
