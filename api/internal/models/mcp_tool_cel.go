@@ -23,24 +23,33 @@ import (
 //
 // strictCELCall replaces the comparison functions with versions that return an
 // error when they do not match but a value nested in the argument would. An
-// evaluation error denies the call, whatever the rule's effect.
-func strictCELCall(i interpreter.InterpretableV2) (interpreter.InterpretableV2, error) {
+// evaluation error denies the call, whatever the rule's effect. sized comes
+// from sizeOperands.
+func strictCELCall(i interpreter.InterpretableV2, sized map[int64]bool) (interpreter.InterpretableV2, error) {
 	call, ok := i.(interpreter.InterpretableCall)
 	if !ok {
 		return i, nil
+	}
+	if call.Function() == overloads.Size && len(call.Args()) == 1 {
+		size := strictSize
+		if sized[call.ID()] {
+			size = sizeOf
+		}
+		return interpreter.NewCall(call.ID(), call.Function(), call.OverloadID(), call.Args(), func(args ...ref.Val) ref.Val {
+			return size(args[0])
+		}), nil
+	}
+	if cmp, ok := sizeComparisons[call.Function()]; ok && sized[call.ID()] {
+		return interpreter.NewCall(call.ID(), call.Function(), call.OverloadID(), call.Args(), func(args ...ref.Val) ref.Val {
+			return compareSizes(cmp, args[0], args[1])
+		}), nil
 	}
 	var impl func(l, r ref.Val) ref.Val
 	switch call.Function() {
 	case operators.Equals:
 		impl = strictEqual
 	case operators.NotEquals:
-		impl = func(l, r ref.Val) ref.Val {
-			eq := strictEqual(l, r)
-			if b, ok := eq.(types.Bool); ok {
-				return !b
-			}
-			return eq
-		}
+		impl = strictNotEqual
 	case operators.In:
 		impl = strictIn
 	case overloads.StartsWith:
@@ -79,6 +88,14 @@ func strictEqual(l, r ref.Val) ref.Val {
 	}
 	if mayHide(l, r) || mayHide(r, l) {
 		return errNestedValue()
+	}
+	return eq
+}
+
+func strictNotEqual(l, r ref.Val) ref.Val {
+	eq := strictEqual(l, r)
+	if b, ok := eq.(types.Bool); ok {
+		return !b
 	}
 	return eq
 }
@@ -204,6 +221,121 @@ func strictText(match func(l, r ref.Val) ref.Val) func(l, r ref.Val) ref.Val {
 		}
 		return out
 	}
+}
+
+// size() of a JSON string counts its characters, while the upstream may see the
+// elements of the list: size(args.ids) == 0 is false for "[]". A comparison
+// with size() is therefore made with both sizes, and fails when they disagree.
+
+// bothSizes is the size of a JSON string, and of the list or object in it.
+type bothSizes struct {
+	types.Int
+	decoded types.Int
+}
+
+var sizeComparisons = map[string]func(l, r ref.Val) ref.Val{
+	operators.Equals:        strictEqual,
+	operators.NotEquals:     strictNotEqual,
+	operators.Less:          orderedBy(func(c types.Int) bool { return c < 0 }),
+	operators.LessEquals:    orderedBy(func(c types.Int) bool { return c <= 0 }),
+	operators.Greater:       orderedBy(func(c types.Int) bool { return c > 0 }),
+	operators.GreaterEquals: orderedBy(func(c types.Int) bool { return c >= 0 }),
+}
+
+func orderedBy(holds func(c types.Int) bool) func(l, r ref.Val) ref.Val {
+	return func(l, r ref.Val) ref.Val {
+		cmp, ok := l.(traits.Comparer)
+		if !ok {
+			return types.MaybeNoSuchOverloadErr(l)
+		}
+		c, ok := cmp.Compare(r).(types.Int)
+		if !ok {
+			return types.MaybeNoSuchOverloadErr(r) // such as NaN
+		}
+		return types.Bool(holds(c))
+	}
+}
+
+// sizeOperands returns the ids of the comparisons with a size() operand, and of
+// those size() calls.
+func sizeOperands(a *cel.Ast) map[int64]bool {
+	ids := map[int64]bool{}
+	ast.PreOrderVisit(a.NativeRep().Expr(), ast.NewExprVisitor(func(e ast.Expr) {
+		if e.Kind() != ast.CallKind || sizeComparisons[e.AsCall().FunctionName()] == nil {
+			return
+		}
+		for _, operand := range e.AsCall().Args() {
+			if operand.Kind() == ast.CallKind && operand.AsCall().FunctionName() == overloads.Size {
+				ids[e.ID()], ids[operand.ID()] = true, true
+			}
+		}
+	}))
+	return ids
+}
+
+// sizeOf is size(), or bothSizes for a JSON string.
+func sizeOf(v ref.Val) ref.Val {
+	sizer, ok := v.(traits.Sizer)
+	if !ok {
+		return types.MaybeNoSuchOverloadErr(v)
+	}
+	size := sizer.Size()
+	s, isString := v.(types.String)
+	n, isInt := size.(types.Int)
+	if !isString || !isInt || !looksLikeJSONContainer(string(s)) {
+		return size
+	}
+	if len(s) > maxNestedJSONBytes {
+		return errNestedValue()
+	}
+	decoded, isJSON, tooDeep := decodeJSONContainer(string(s))
+	if tooDeep {
+		return errNestedValue()
+	}
+	if !isJSON {
+		return size
+	}
+	switch x := decoded.(type) {
+	case []interface{}:
+		return bothSizes{Int: n, decoded: types.Int(len(x))}
+	case map[string]interface{}:
+		return bothSizes{Int: n, decoded: types.Int(len(x))}
+	}
+	return size
+}
+
+// strictSize is size() outside a direct comparison, where there is no telling
+// whether the two sizes make a difference.
+func strictSize(v ref.Val) ref.Val {
+	size := sizeOf(v)
+	if _, ambiguous := size.(bothSizes); ambiguous {
+		return errNestedValue()
+	}
+	return size
+}
+
+func compareSizes(cmp func(l, r ref.Val) ref.Val, l, r ref.Val) ref.Val {
+	var out ref.Val
+	for _, x := range possibleSizes(l) {
+		for _, y := range possibleSizes(r) {
+			res := cmp(x, y)
+			if types.IsUnknownOrError(res) {
+				return res
+			}
+			if out != nil && out != res {
+				return errNestedValue()
+			}
+			out = res
+		}
+	}
+	return out
+}
+
+func possibleSizes(v ref.Val) []ref.Val {
+	if b, ok := v.(bothSizes); ok {
+		return []ref.Val{b.Int, b.decoded}
+	}
+	return []ref.Val{v}
 }
 
 // toolCEL is a compiled rule expression.

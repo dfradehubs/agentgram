@@ -224,3 +224,51 @@ func TestToolPolicyAllowNeedsEveryNestedValue(t *testing.T) {
 		}
 	}
 }
+
+// size() counts the characters of a JSON string, not the elements an upstream
+// that decodes it would see.
+func TestToolCELSizeOfJSONText(t *testing.T) {
+	long := `"[` + strings.TrimSuffix(strings.Repeat("1,", 20), ",") + `]"`
+	for _, tc := range []struct {
+		expr, x string
+		want    bool
+		denied  bool // evaluation error
+	}{
+		// The two sizes disagree.
+		{expr: "size(args.x) == 0", x: `"[]"`, denied: true},
+		{expr: "args.x.size() == 0", x: `" [ ] "`, denied: true},
+		{expr: "0 == size(args.x)", x: `"{}"`, denied: true},
+		{expr: "size(args.x) != 2", x: `"[\"a\",\"b\"]"`, denied: true},
+		{expr: "size(args.x) < 1", x: `"[]"`, denied: true},
+		{expr: "size(args.x) <= 1", x: `"[1]"`, denied: true},
+		{expr: "size(args.x) > 1", x: `"[1]"`, denied: true},
+		{expr: "1 >= size(args.x)", x: `"[NaN]"`, denied: true},
+		{expr: "size(args.x) + 1 == 1", x: `"[]"`, denied: true},
+		{expr: "size(args.x) in [0]", x: `"[]"`, denied: true},
+		{expr: "size(args.x) < 500", x: `"[` + strings.Repeat("1,", maxNestedJSONBytes) + `1]"`, denied: true},
+		// They agree, or there is only one.
+		{expr: "size(args.x) < 500", x: `"{\"match\":\"x\"}"`, want: true},
+		{expr: "size(args.x) > 10", x: long, want: true},
+		{expr: "size(args.x) == size(args.x)", x: `[]`, want: true},
+		{expr: "size(args.x) == 0", x: `[]`, want: true},
+		{expr: "size(args.x) == 0", x: `""`, want: true},
+		{expr: "size(args.x) == 9", x: `"[note] hi"`, want: true},
+		{expr: "size(args.x) + 1 == 3", x: `["a","b"]`, want: true},
+		{expr: "size(args.x) >= 2 && size(args.x) <= 2 && size(args.x) != 3", x: `{"a":1,"b":2}`, want: true},
+		{expr: "size(args.x) != 5", x: `"[1]"`, want: true},
+		{expr: "size(args.x) == size(args.x) + 0", x: `[1]`, want: true},
+		// Macros do not iterate over strings.
+		{expr: "args.x.exists(n, n == 1)", x: `"[1]"`, denied: true},
+		{expr: "args.x.all(n, n != 1)", x: `"[1]"`, denied: true},
+		{expr: "size(args.x.filter(n, n == 1)) > 0", x: `"[1]"`, denied: true},
+	} {
+		got, err := evalCEL(tc.expr, ToolRequest{Args: args(t, `{"x":`+tc.x+`}`)})
+		x := tc.x
+		if len(x) > 40 {
+			x = x[:40] + "..."
+		}
+		if (err != nil) != tc.denied || got != tc.want {
+			t.Errorf("%s with %s = %v, %v; want %v, error %v", tc.expr, x, got, err, tc.want, tc.denied)
+		}
+	}
+}

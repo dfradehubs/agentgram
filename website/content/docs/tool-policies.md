@@ -92,6 +92,7 @@ A comparison is also treated as an error when the argument might hide another va
 - A text function matches JSON inside a string, but not all its values: `args.index.contains('team-x')`
   with `'["team-x", "billing"]'`.
 - The types differ but the text is the same: `args.force == true` with `"true"`.
+- `size()` gives a different answer for JSON text and for the list or object in it: `size(args.ids) == 0` with `"[]"`.
 - The argument is too large to inspect in full: more than 5,000 values, or a JSON string over 64 KB.
   Conditions have the same limit: a `deny` rule matches, and `prefix`, `regex` and
   the negative operators in an `allow` rule fail.
