@@ -102,8 +102,12 @@ func validateCondition(c MCPToolCondition) error {
 
 // lookupParam walks a dot path through the arguments.
 func lookupParam(args map[string]interface{}, param string) (interface{}, bool) {
+	return lookupPath(args, strings.Split(param, "."))
+}
+
+func lookupPath(args map[string]interface{}, path []string) (interface{}, bool) {
 	var cur interface{} = args
-	for _, part := range strings.Split(param, ".") {
+	for _, part := range path {
 		m, ok := cur.(map[string]interface{})
 		if !ok {
 			return nil, false
@@ -312,7 +316,7 @@ func (c *compiledCache[T]) get(key string, build func() (T, error)) (T, error) {
 
 var (
 	regexCache compiledCache[*regexp.Regexp]
-	celCache   compiledCache[cel.Program]
+	celCache   compiledCache[*toolCEL]
 	celEnvOnce sync.Once
 	celEnv     *cel.Env
 	celEnvErr  error
@@ -337,8 +341,8 @@ func toolCELEnv() (*cel.Env, error) {
 }
 
 // CompileToolCEL type-checks a rule expression; it must yield a bool.
-func CompileToolCEL(expr string) (cel.Program, error) {
-	return celCache.get(expr, func() (cel.Program, error) {
+func CompileToolCEL(expr string) (*toolCEL, error) {
+	return celCache.get(expr, func() (*toolCEL, error) {
 		env, err := toolCELEnv()
 		if err != nil {
 			return nil, err
@@ -350,17 +354,22 @@ func CompileToolCEL(expr string) (cel.Program, error) {
 		if ast.OutputType() != cel.BoolType {
 			return nil, fmt.Errorf("expression must evaluate to a bool, got %s", ast.OutputType())
 		}
-		return env.Program(ast,
+		prg, err := env.Program(ast,
 			cel.CostLimit(toolCELCostLimit),
 			cel.InterruptCheckFrequency(100),
+			cel.CustomDecoratorV2(strictCELCall),
 		)
+		if err != nil {
+			return nil, err
+		}
+		return &toolCEL{prg: prg, guards: hasGuards(ast)}, nil
 	})
 }
 
 // evalCEL runs a rule expression. Any error (compile, cost, timeout, a missing
 // key in args, a non-bool result) is returned so the caller can fail closed.
 func evalCEL(expr string, req ToolRequest) (bool, error) {
-	prg, err := CompileToolCEL(expr)
+	compiled, err := CompileToolCEL(expr)
 	if err != nil {
 		return false, err
 	}
@@ -368,13 +377,16 @@ func evalCEL(expr string, req ToolRequest) (bool, error) {
 	if args == nil {
 		args = map[string]interface{}{}
 	}
+	if err := compiled.checkGuards(args); err != nil {
+		return false, err
+	}
 	groups := req.Groups
 	if groups == nil {
 		groups = []string{}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), toolCELEvalTimeout)
 	defer cancel()
-	out, _, err := prg.ContextEval(ctx, map[string]interface{}{
+	out, _, err := compiled.prg.ContextEval(ctx, map[string]interface{}{
 		"args":   args,
 		"tool":   req.Tool,
 		"server": req.Server,

@@ -313,7 +313,9 @@ search their own indices:
   type-checked when the policy is saved (a syntax error is a `400`), run with a
   cost limit and a 50 ms timeout. **An evaluation error denies the call**, for
   allow and deny rules alike (fail closed): e.g. `args.region == 'eu'` when the
-  call has no `region`. Guard optional arguments with `has(args.region)`.
+  call has no `region`. Guard optional arguments with `has(args.region)`. A
+  comparison that doesn't match while the value is nested in the argument
+  (`args.env == 'prod'` with `["prod"]`) is an error too.
 - **`message`** — what the caller is told when the rule denies a call (the model
   in the web chat, or the MCP client as an `isError` result).
 

@@ -80,11 +80,13 @@ func (h *AdminMCPHandler) EvaluateToolPolicy(w http.ResponseWriter, r *http.Requ
 
 	// The upstream read-only hint, when the registry has listed the tool.
 	var upstreamReadOnly *bool
+	listed := false
 	if h.mcpRegistry != nil {
 		if info, err := h.mcpRegistry.Get(id); err == nil && info != nil {
 			for _, t := range info.GetTools() {
 				if t.Name == req.Tool {
 					upstreamReadOnly = t.ReadOnly()
+					listed = true
 					break
 				}
 			}
@@ -107,6 +109,11 @@ func (h *AdminMCPHandler) EvaluateToolPolicy(w http.ResponseWriter, r *http.Requ
 	}
 	if resp.Reason == "" {
 		resp.Reason = "allowed: no rule denies this call"
+	}
+	// Rule 0 on a denial is the read-only check. A dry run never contacts the
+	// upstream, so say so when the answer rests on a hint we don't have.
+	if !decision.Allowed && decision.Rule == 0 && !listed && policy.AnnotationOverrides[req.Tool] == "" {
+		resp.Reason += " (this replica has not listed the tool, so its readOnlyHint is unknown and a real call may be allowed)"
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)

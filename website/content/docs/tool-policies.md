@@ -51,9 +51,9 @@ not `logs-team-x`. Non-string arguments are compared by their JSON text (`42`, `
 argument makes the positive operators false and the negative ones true.
 
 Lists and objects can't be used to get past a rule: a `deny` rule also matches if any value nested in
-the argument does (`["prod"]`, `{"eq": "prod"}`, or the same JSON inside a string), and a negative operator in an `allow` rule must hold
-for every nested value. Positive operators in an `allow` rule only look at the argument itself, so a
-list doesn't pass where the policy expects a string.
+the argument does (`["prod"]`, `{"eq": "prod"}`, or the same JSON inside a string), and a negative
+operator in an `allow` rule must hold for every nested value. Positive operators in an `allow` rule
+only look at the argument itself, so a list doesn't pass where the policy expects a string.
 
 > **Constrain the whole value.** Many search APIs accept a list in a single string: Elasticsearch and
 > OpenSearch read `logs-team-x-api,logs-billing` as two indices. `prefix`, `startsWith` and a loose
@@ -61,8 +61,9 @@ list doesn't pass where the policy expects a string.
 > rejects commas.
 >
 > Prefer `allow` rules with constraints ("allow only if") to restrict access. A `deny` rule with
-> constraints is skipped when the argument is missing, so it is easier to avoid. CEL expressions see
-> the raw arguments: check `type(args.index) == string` when a caller could send a list.
+> constraints is skipped when the argument is missing, so it is easier to avoid. In CEL, a
+> comparison that fails while the value it looks for is nested in the argument is an error, so the
+> call is denied.
 
 ### CEL expressions
 

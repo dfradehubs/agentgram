@@ -86,3 +86,19 @@ func TestEvaluateToolPolicy(t *testing.T) {
 		})
 	}
 }
+
+// A dry run does not contact the upstream: a read-only denial that rests on an
+// unknown readOnlyHint must say so.
+func TestEvaluateToolPolicy_UnknownReadOnlyHint(t *testing.T) {
+	logs := &models.MCPServer{ID: "logs", Name: "Logs", ToolPolicy: &models.MCPToolPolicy{
+		ReadOnlyGroups:      []string{"viewers"},
+		AnnotationOverrides: map[string]string{"drop_index": models.ToolAnnotationDestructive},
+	}}
+	h := NewAdminMCPHandler(&evalMCPRepo{servers: map[string]*models.MCPServer{"logs": logs}}, nil, nil, nil, zap.NewNop())
+	for tool, wantNote := range map[string]bool{"search_logs": true, "drop_index": false} {
+		_, resp := evaluate(t, h, "logs", `{"tool":"`+tool+`","groups":["viewers"]}`)
+		if resp.Allowed || strings.Contains(resp.Reason, "readOnlyHint is unknown") != wantNote {
+			t.Errorf("%s: %+v, want note = %v", tool, resp, wantNote)
+		}
+	}
+}
