@@ -304,7 +304,7 @@ search their own indices:
   argument makes the positive operators false and the negative ones
   (`not_equals`, `not_in`, `not_regex`, `not_exists`) true. Wrapping a value in a
   list or object (or in JSON inside a string) doesn't get past a rule: a `deny` rule matches if any nested value
-  does, and a negative operator in an `allow` rule must hold for all of them.
+  does, and `prefix`, `regex` and the negative operators in an `allow` rule must hold for all of them.
 - **`cel`** — a [CEL](https://cel.dev) boolean expression for anything the
   operators can't say. Variables: `args` (the arguments), `tool`, `server` and
   `user` (`user.email`, `user.groups`). E.g.

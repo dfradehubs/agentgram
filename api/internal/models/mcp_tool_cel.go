@@ -181,19 +181,24 @@ func mayNest(v ref.Val) bool {
 }
 
 // strictText wraps a string predicate. Lists and objects already fail with "no
-// such overload"; this covers a list or object inside a JSON string.
+// such overload"; this covers a list or object inside a JSON string, whose
+// nested values must all give the same answer as the whole text.
 func strictText(match func(l, r ref.Val) ref.Val) func(l, r ref.Val) ref.Val {
 	return func(l, r ref.Val) ref.Val {
 		out := match(l, r)
-		if s, ok := l.(types.String); out != types.False || !ok || !looksLikeJSONContainer(string(s)) {
+		if s, ok := l.(types.String); types.IsUnknownOrError(out) || !ok || !looksLikeJSONContainer(string(s)) {
 			return out
 		}
 		in := celNested(l)
 		if in.opaque {
 			return errNestedValue()
 		}
-		for _, text := range append(in.texts, in.jsonTexts...) {
-			if match(types.String(text), r) == types.True {
+		texts := in.texts
+		if out == types.False {
+			texts = append(texts, in.jsonTexts...)
+		}
+		for _, text := range texts {
+			if match(types.String(text), r) != out {
 				return errNestedValue()
 			}
 		}

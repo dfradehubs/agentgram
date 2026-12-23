@@ -52,8 +52,9 @@ argument makes the positive operators false and the negative ones true.
 
 Lists and objects can't be used to get past a rule: a `deny` rule also matches if any value nested in
 the argument does (`["prod"]`, `{"eq": "prod"}`, or the same JSON inside a string), and a negative
-operator in an `allow` rule must hold for every nested value. Positive operators in an `allow` rule
-only look at the argument itself, so a list doesn't pass where the policy expects a string.
+operator in an `allow` rule must hold for every nested value. `equals` and `in` in an
+`allow` rule only look at the argument itself, so a list doesn't pass where the policy expects a string;
+`prefix` and `regex` must also match every nested value.
 
 > **Constrain the whole value.** Many search APIs accept a list in a single string: Elasticsearch and
 > OpenSearch read `logs-team-x-api,logs-billing` as two indices. `prefix`, `startsWith` and a loose
@@ -85,12 +86,15 @@ failing at call time. At call time they run with a cost limit and a 50 ms timeou
 can't be evaluated (for example, it reads an argument the call didn't send), the call is **denied**:
 policies fail closed.
 
-A comparison that doesn't match is also treated as an error when the argument might hide the value:
+A comparison is also treated as an error when the argument might hide another value:
 
-- The value is nested in a list, an object or JSON inside a string: `args.env == 'prod'` with `["prod"]`.
+- It doesn't match, but the value is nested in a list, an object or JSON inside a string: `args.env == 'prod'` with `["prod"]`.
+- A text function matches JSON inside a string, but not all its values: `args.index.contains('team-x')`
+  with `'["team-x", "billing"]'`.
 - The types differ but the text is the same: `args.force == true` with `"true"`.
 - The argument is too large to inspect in full: more than 5,000 values, or a JSON string over 64 KB.
-  Conditions have the same limit: a `deny` rule matches, and a negative operator in an `allow` rule fails.
+  Conditions have the same limit: a `deny` rule matches, and `prefix`, `regex` and
+  the negative operators in an `allow` rule fail.
 
 Some upstreams convert more than that: `1` or `"yes"` to `true`, or `["5"]` to `[5]`. A `deny` rule can't
 foresee every spelling, so use an `allow` rule with the values you accept, such as `args.force == false`.

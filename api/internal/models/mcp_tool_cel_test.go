@@ -52,21 +52,21 @@ func TestToolCELNestedValues(t *testing.T) {
 	// Lists, objects and JSON strings that do not hide the value still work.
 	req := ToolRequest{Args: args(t, `{"tags":["a","b"],"env":["dev"],"q":"{\"match\":\"x\"}","n":3,"m":{"k":"v"}}`)}
 	for expr, want := range map[string]bool{
-		"args.tags == ['a', 'b']":                       true,
-		"args.tags == ['a']":                            false,
-		"args.tags != ['a']":                            true,
-		"'a' in args.tags":                              true,
-		"'c' in args.tags":                              false,
-		"args.tags.all(x, x in ['a', 'b', 'c'])":        true,
-		"args.tags.exists(x, x == 'b')":                 true,
-		"args.env == 'prod'":                            false,
-		"args.env != 'prod'":                            true,
-		"args.q.contains('match') && args.q != 'other'": true,
-		"args.q.startsWith('nope')":                     false,
-		"size(args.tags) == 2 && args.n == 3":           true,
-		"args.n in [1, 2, 3]":                           true,
-		"'k' in args.m && args.m == {'k': 'v'}":         true,
-		"type(args.tags) == list":                       true,
+		"args.tags == ['a', 'b']":                   true,
+		"args.tags == ['a']":                        false,
+		"args.tags != ['a']":                        true,
+		"'a' in args.tags":                          true,
+		"'c' in args.tags":                          false,
+		"args.tags.all(x, x in ['a', 'b', 'c'])":    true,
+		"args.tags.exists(x, x == 'b')":             true,
+		"args.env == 'prod'":                        false,
+		"args.env != 'prod'":                        true,
+		"args.q.contains('x') && args.q != 'other'": true,
+		"args.q.startsWith('nope')":                 false,
+		"size(args.tags) == 2 && args.n == 3":       true,
+		"args.n in [1, 2, 3]":                       true,
+		"'k' in args.m && args.m == {'k': 'v'}":     true,
+		"type(args.tags) == list":                   true,
 	} {
 		if got, err := evalCEL(expr, req); err != nil || got != want {
 			t.Errorf("%s = %v, %v; want %v", expr, got, err, want)
@@ -187,6 +187,40 @@ func TestToolPolicyInspectionIsBounded(t *testing.T) {
 		t.Logf("%s: 50 rules took %v", name, d)
 		if d > 2*time.Second {
 			t.Errorf("%s: 50 rules took %v", name, d)
+		}
+	}
+}
+
+// Regression: an unanchored match on the JSON text of a list let its other
+// values through.
+func TestToolPolicyAllowNeedsEveryNestedValue(t *testing.T) {
+	cond := func(op, value string) MCPToolRule {
+		return MCPToolRule{Conditions: []MCPToolCondition{{Param: "index", Op: op, Value: value}}}
+	}
+	list := func(v ...interface{}) interface{} { return v }
+	for name, tc := range map[string]struct {
+		rule  MCPToolRule
+		index interface{}
+		want  bool
+	}{
+		"regex, string":          {cond(ToolCondRegex, "team-x"), "logs-team-x-a", true},
+		"regex, list":            {cond(ToolCondRegex, "team-x"), list("logs-team-x", "logs-billing"), false},
+		"regex, all match":       {cond(ToolCondRegex, "team-x"), list("logs-team-x", "logs-team-x-a"), true},
+		"regex, object":          {cond(ToolCondRegex, "team-x"), map[string]interface{}{"a": "team-x", "b": "billing"}, false},
+		"regex, JSON string":     {cond(ToolCondRegex, "team-x"), `["team-x","billing"]`, false},
+		"equals, exact JSON":     {cond(ToolCondEquals, `["a"]`), `["a"]`, true},
+		"contains, JSON string":  {MCPToolRule{CEL: "args.index.contains('team-x')"}, `["team-x","billing"]`, false},
+		"matches, JSON string":   {MCPToolRule{CEL: "args.index.matches('team-x')"}, `["team-x","billing"]`, false},
+		"startsWith, JSON":       {MCPToolRule{CEL: "args.index.startsWith('[')"}, `["billing"]`, false},
+		"contains, plain string": {MCPToolRule{CEL: "args.index.contains('team-x')"}, "logs-team-x", true},
+	} {
+		tc.rule.Pattern, tc.rule.Effect = "*", ToolRuleAllow
+		p := &MCPToolPolicy{Rules: []MCPToolRule{tc.rule}}
+		if err := p.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		if got := p.Decide(ToolRequest{Tool: "x", Args: map[string]interface{}{"index": tc.index}}).Allowed; got != tc.want {
+			t.Errorf("%s: allowed = %v, want %v", name, got, tc.want)
 		}
 	}
 }

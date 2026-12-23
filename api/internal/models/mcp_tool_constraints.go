@@ -170,6 +170,9 @@ func (c MCPToolCondition) holds(args map[string]interface{}, effect string) bool
 		return direct || in.opaque || slices.ContainsFunc(nested, c.matches)
 	case negative:
 		return direct && !in.opaque && !slices.ContainsFunc(nested, func(s string) bool { return !c.matches(s) })
+	case c.Op == ToolCondPrefix || c.Op == ToolCondRegex:
+		// An unanchored regex matches the JSON text of ["allowed", "other"].
+		return direct && !in.opaque && !slices.ContainsFunc(in.texts, func(s string) bool { return !c.matches(s) })
 	default:
 		return direct
 	}
