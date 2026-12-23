@@ -4,6 +4,31 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.16.0] - 2026-12-23
+
+### Added
+
+- **Per-tool policies for MCP servers.** Ordered allow/deny rules by tool name (globs), user and group, with conditions on the call arguments (`equals`, `in`, `prefix`, `regex`…) or a CEL expression: for example, a group can call `search_logs` only on its own index. Also read-only callers, tool annotation overrides, a custom denial message and a dry-run. Policies apply on `/mcp`, toolsets, search mode and the web chat; anything that can't be evaluated is denied, and denials are audited.
+- **Toolsets.** Named groups of tools served at their own endpoint, `/mcp/t/<id>`.
+- **Search mode.** `?mode=search`, the `X-Agentgram-Tool-Mode` header or the `mcp_search_mode_threshold` setting replace a long tool list with `search_tools` and `call_tool`.
+- **Admin tools over MCP** to manage toolsets and to test a tool policy.
+
+### Changed
+
+- **New enterprise console.** Redesigned shell, chat and admin pages in light and dark, a ⌘K command palette, a tool policy editor with a test panel, and a toolsets page.
+- **Database migrations `000038` and `000039`** add the tool policy column and the toolsets table.
+
+### Fixed
+
+- **LLM models open again in the admin.** `GET /api/admin/llm/{id}` always returned 404.
+- **A failed first message is no longer lost** together with its error, and the chat doesn't resend by itself while an error is shown.
+- **Observability** drill-down and "Clear filters" update the view.
+- **MCP access checks** no longer race with a configuration reload.
+
+Guide: [Tool policies & toolsets](https://agentgram.eu/docs/tool-policies/).
+
+---
+
 ## [0.15.1] - 2026-12-22
 
 ### Fixed
