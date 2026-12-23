@@ -11,41 +11,121 @@ on:
         required: true
         default: v1.0.0
 
+  # Build the images, without publishing them, when a change could break them.
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/release.yml
+      - Dockerfile
+      - docker/start-allinone.sh
+      - api/Dockerfile
+      - web/Dockerfile
+      - web/package-lock.json
+
+permissions:
+  contents: read
+
 env:
   REGISTRY: ghcr.io/dfradehubs
-  PLATFORMS: linux/amd64,linux/arm64
+  # Empty on pull requests: they build their own commit and publish nothing.
+  RELEASE_TAG: ${{ github.event_name == 'release' && github.ref_name || inputs.release }}
 
 jobs:
   # Gate: run the full CI (build, vet, tests, lint) on the release tag before
-  # building any image. If it fails, no image is built or pushed.
+  # building any image. If it fails, no image is built or pushed. Pull requests
+  # already run it on their own.
   ci:
     name: CI
+    if: github.event_name != 'pull_request'
     uses: ./.github/workflows/ci.yml
 
-  api:
-    name: Build & Push API
+  # Each architecture is built on a machine of its own: npm crashes at random
+  # under QEMU. The images are pushed without a tag; publish joins them.
+  build:
+    name: Build ${{ matrix.image }} (${{ matrix.arch }})
     needs: ci
-    runs-on: ubuntu-latest
+    if: ${{ !cancelled() && (needs.ci.result == 'success' || github.event_name == 'pull_request') }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [agentgram-api, agentgram-web, agentgram]
+        arch: [amd64, arm64]
+        include:
+          - image: agentgram-api
+            context: api
+            dockerfile: api/Dockerfile
+          - image: agentgram-web
+            context: web
+            dockerfile: web/Dockerfile
+          - image: agentgram # all-in-one
+            context: .
+            dockerfile: Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build${{ github.event_name != 'pull_request' && ' and push by digest' || '' }}
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/${{ matrix.arch }}
+          provenance: false
+          outputs: ${{ github.event_name == 'pull_request' && 'type=cacheonly' || format('type=image,name={0}/{1},push-by-digest=true,name-canonical=true,push=true', env.REGISTRY, matrix.image) }}
+          cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.arch }}
+          cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,scope={0}-{1},mode=max', matrix.image, matrix.arch) || '' }}
+
+      - name: Save the digest
+        if: github.event_name != 'pull_request'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          FILE: ${{ matrix.image }}.${{ matrix.arch }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          mkdir digests
+          echo "$DIGEST" > "digests/$FILE"
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: digest-${{ matrix.image }}-${{ matrix.arch }}
+          path: digests/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true # when a failed job is run again
+
+  # Runs only when every image was built, so a release is never published by halves.
+  publish:
+    name: Publish images
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
     steps:
-      - id: read_tag
-        name: Read release tag
-        run: |
-          if [ "${{ github.event_name }}" = "release" ]; then
-            export TAG="${{ github.ref_name }}"
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            export TAG="${{ inputs.release }}"
-          fi
-          echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          ref: ${{ steps.read_tag.outputs.release_tag }}
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -57,112 +137,14 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push (multi-arch)
-        uses: docker/build-push-action@v6
-        with:
-          context: api/
-          platforms: ${{ env.PLATFORMS }}
-          push: true
-          provenance: false
-          tags: |
-            ${{ env.REGISTRY }}/agentgram-api:${{ steps.read_tag.outputs.release_tag }}
-            ${{ env.REGISTRY }}/agentgram-api:latest
-          cache-from: type=gha,scope=api
-          cache-to: type=gha,scope=api,mode=max
-
-  web:
-    name: Build & Push Web
-    needs: ci
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - id: read_tag
-        name: Read release tag
+      - name: Tag the multi-arch images
         run: |
-          if [ "${{ github.event_name }}" = "release" ]; then
-            export TAG="${{ github.ref_name }}"
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            export TAG="${{ inputs.release }}"
-          fi
-          echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ steps.read_tag.outputs.release_tag }}
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and push (multi-arch)
-        uses: docker/build-push-action@v6
-        with:
-          context: web/
-          platforms: ${{ env.PLATFORMS }}
-          push: true
-          provenance: false
-          tags: |
-            ${{ env.REGISTRY }}/agentgram-web:${{ steps.read_tag.outputs.release_tag }}
-            ${{ env.REGISTRY }}/agentgram-web:latest
-          cache-from: type=gha,scope=web
-          cache-to: type=gha,scope=web,mode=max
-
-  allinone:
-    name: Build & Push all-in-one
-    needs: ci
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - id: read_tag
-        name: Read release tag
-        run: |
-          if [ "${{ github.event_name }}" = "release" ]; then
-            export TAG="${{ github.ref_name }}"
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            export TAG="${{ inputs.release }}"
-          fi
-          echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ steps.read_tag.outputs.release_tag }}
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and push (multi-arch)
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: Dockerfile
-          platforms: ${{ env.PLATFORMS }}
-          push: true
-          provenance: false
-          tags: |
-            ${{ env.REGISTRY }}/agentgram:${{ steps.read_tag.outputs.release_tag }}
-            ${{ env.REGISTRY }}/agentgram:latest
-          cache-from: type=gha,scope=allinone
-          cache-to: type=gha,scope=allinone,mode=max
+          # latest moves last, once every image has its version tag.
+          for tag in "$RELEASE_TAG" latest; do
+            for image in agentgram-api agentgram-web agentgram; do
+              amd64=$(cat "digests/$image.amd64")
+              arm64=$(cat "digests/$image.arm64")
+              docker buildx imagetools create -t "$REGISTRY/$image:$tag" \
+                "$REGISTRY/$image@$amd64" "$REGISTRY/$image@$arm64"
+            done
+          done
